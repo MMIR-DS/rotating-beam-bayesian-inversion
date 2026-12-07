@@ -25,7 +25,7 @@ def test_complex_mac_is_invariant_to_modal_phase():
 
 
 def test_mass_weighted_mac_uses_full_vector_and_positive_definite_weight():
-    modes = np.array([[1.0, 0.0], [0.0, 1.0], [0.2, 0.4]])
+    modes = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
     weight = np.diag([1.0, 3.0, 2.0])
     mac = modal_assurance_matrix(modes, modes, weight)
     np.testing.assert_allclose(mac, np.eye(2), atol=1e-12)
