@@ -348,3 +348,23 @@ def test_rotating_spectrum_frequencies_increase_with_hub_radius_in_both_planes()
 
     assert coupled_a1 > coupled_a0
     assert oop_a1 > oop_a0
+
+
+def test_coupled_solver_rejects_unstable_real_eigenvalues(monkeypatch):
+    system = make_coupled(0.0, 4)
+    M, G, K = system.assemble()
+    K[3, 3] = -1e10
+    monkeypatch.setattr(system, "assemble", lambda: (M, G, K))
+
+    with pytest.raises(ValueError, match="nonzero real parts"):
+        system.frequencies(1)
+
+
+def test_oop_solver_rejects_materially_negative_stiffness_eigenvalues(monkeypatch):
+    system = make_oop(0.0, 4)
+    M, K = system.assemble()
+    K[2, 2] = -1e10
+    monkeypatch.setattr(system, "assemble", lambda: (M, K))
+
+    with pytest.raises(ValueError, match="materially negative"):
+        system.frequencies(1)
