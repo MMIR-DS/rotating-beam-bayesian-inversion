@@ -211,8 +211,8 @@ def main():
     parser.add_argument("--skip-mesh", action="store_true")
     args = parser.parse_args()
 
-    if args.hub_radius < 0 or args.n_elements < 4 or args.n_modes < 1:
-        parser.error("hub radius must be nonnegative; n-elements >= 4; n-modes >= 1")
+    if args.hub_radius < 0 or args.n_elements < 4 or args.n_modes < 2:
+        parser.error("hub radius must be nonnegative; n-elements >= 4; n-modes >= 2")
     if args.speed_step <= 0 or args.max_speed < 0:
         parser.error("speed-step must be positive and max-speed nonnegative")
 
