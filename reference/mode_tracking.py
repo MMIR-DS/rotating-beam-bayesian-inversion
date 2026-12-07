@@ -150,3 +150,50 @@ def interpolate_mode_shapes(x_source, full_modes, x_target):
             out[k, 0, :] = H @ nodal
             out[k, 1, :] = dH @ nodal
     return out.reshape(len(x_target) * components, n_modes)
+
+
+def track_mode_sequence(modal_data_sequence, frequency_weight=0.01):
+    """Track mode identities through an ordered sequence of modal solutions.
+
+    Each item is (frequencies, mode_matrix, mass_matrix). Modes are assigned
+    from one operating point to the next and reordered into persistent track
+    order. All points must share the same FE DOF basis.
+    """
+    if not modal_data_sequence:
+        raise ValueError("At least one modal solution is required.")
+    frequencies, modes, mass = modal_data_sequence[0]
+    frequencies = np.asarray(frequencies, dtype=float)
+    modes = np.asarray(modes, dtype=complex)
+    mass = np.asarray(mass)
+    tracked_frequencies = [frequencies.copy()]
+    tracked_modes = [modes.copy()]
+    scores = [np.ones(len(frequencies), dtype=float)]
+    assignments = [np.arange(len(frequencies), dtype=int)]
+
+    for current_frequencies, current_modes, current_mass in modal_data_sequence[1:]:
+        current_frequencies = np.asarray(current_frequencies, dtype=float)
+        current_modes = np.asarray(current_modes, dtype=complex)
+        current_mass = np.asarray(current_mass)
+        if current_mass.shape != mass.shape or current_modes.shape[0] != modes.shape[0]:
+            raise ValueError("All sequence points must use the same FE DOF basis.")
+        result = assign_modes(
+            modes, current_modes, weight=mass,
+            reference_frequencies=frequencies,
+            current_frequencies=current_frequencies,
+            frequency_weight=frequency_weight,
+        )
+        order = result["indices"]
+        frequencies = current_frequencies[order]
+        modes = current_modes[:, order]
+        mass = current_mass
+        tracked_frequencies.append(frequencies.copy())
+        tracked_modes.append(modes.copy())
+        scores.append(result["scores"].copy())
+        assignments.append(order.copy())
+
+    return {
+        "frequencies": np.vstack(tracked_frequencies),
+        "modes": tracked_modes,
+        "mac_scores": np.vstack(scores),
+        "assignments": assignments,
+    }
