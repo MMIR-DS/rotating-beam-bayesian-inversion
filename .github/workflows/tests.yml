@@ -37,3 +37,6 @@ jobs:
 
       - name: Run test suite
         run: python -m pytest -q
+
+      - name: Run model-form comparison
+        run: python analysis/run_model_form_comparison.py
