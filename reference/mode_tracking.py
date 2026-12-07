@@ -112,7 +112,7 @@ def interpolate_mode_shapes(x_source, full_modes, x_target):
     modes = np.asarray(full_modes)
     if modes.ndim != 3 or modes.shape[0] != len(x_source):
         raise ValueError("full_modes must have shape (source_nodes, components, modes).")
-    out = np.empty((len(x_target), modes.shape[1], modes.shape[2]), dtype=modes.dtype)
+    out = np.empty((len(x_target), modes.shape[1], modes.shape[2]), dtype=np.result_type(modes.dtype, np.complex128))
     for component in range(modes.shape[1]):
         for mode in range(modes.shape[2]):
             values = modes[:, component, mode]
