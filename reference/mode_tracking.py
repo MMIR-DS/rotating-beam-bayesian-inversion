@@ -106,18 +106,47 @@ def expand_out_of_plane_modes(system, free_modes):
     return full
 
 def interpolate_mode_shapes(x_source, full_modes, x_target):
-    """Interpolate every displacement/slope component to a common x grid."""
+    """Evaluate FE mode fields on a common grid using their actual shape functions.
+
+    Three-component coupled fields are [u, v, theta]: axial displacement is
+    linearly interpolated; v and theta are reconstructed with cubic Hermite
+    interpolation. Two-component out-of-plane fields [w, phi] use cubic
+    Hermite interpolation. Output rows are point-major/component-minor.
+    """
+    from rotating_beam_reference import hermite_shape
+
     x_source = np.asarray(x_source, dtype=float)
     x_target = np.asarray(x_target, dtype=float)
-    modes = np.asarray(full_modes)
+    modes = np.asarray(full_modes, dtype=complex)
     if modes.ndim != 3 or modes.shape[0] != len(x_source):
         raise ValueError("full_modes must have shape (source_nodes, components, modes).")
-    out = np.empty((len(x_target), modes.shape[1], modes.shape[2]), dtype=np.result_type(modes.dtype, np.complex128))
-    for component in range(modes.shape[1]):
-        for mode in range(modes.shape[2]):
-            values = modes[:, component, mode]
-            out[:, component, mode] = (
-                np.interp(x_target, x_source, values.real)
-                + 1j * np.interp(x_target, x_source, values.imag)
+    if modes.shape[1] not in (2, 3) or np.any(np.diff(x_source) <= 0):
+        raise ValueError("Expected 2 or 3 field components and increasing source coordinates.")
+    if np.any(x_target < x_source[0]) or np.any(x_target > x_source[-1]):
+        raise ValueError("Target coordinates must lie within the source mesh.")
+
+    components, n_modes = modes.shape[1], modes.shape[2]
+    out = np.empty((len(x_target), components, n_modes), dtype=complex)
+    for k, x in enumerate(x_target):
+        e = min(np.searchsorted(x_source, x, side="right") - 1, len(x_source) - 2)
+        e = max(e, 0)
+        h = x_source[e + 1] - x_source[e]
+        s = x - x_source[e]
+        r = s / h
+        H, dH, _ = hermite_shape(s, h)
+        if components == 3:
+            out[k, 0, :] = (1.0 - r) * modes[e, 0, :] + r * modes[e + 1, 0, :]
+            nodal = np.stack(
+                [modes[e, 1, :], modes[e, 2, :],
+                 modes[e + 1, 1, :], modes[e + 1, 2, :]], axis=0
             )
-    return out.reshape(len(x_target) * modes.shape[1], modes.shape[2])
+            out[k, 1, :] = H @ nodal
+            out[k, 2, :] = dH @ nodal
+        else:
+            nodal = np.stack(
+                [modes[e, 0, :], modes[e, 1, :],
+                 modes[e + 1, 0, :], modes[e + 1, 1, :]], axis=0
+            )
+            out[k, 0, :] = H @ nodal
+            out[k, 1, :] = dH @ nodal
+    return out.reshape(len(x_target) * components, n_modes)
