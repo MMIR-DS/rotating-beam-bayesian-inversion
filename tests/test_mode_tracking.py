@@ -122,3 +122,33 @@ def test_oop_mesh_interpolation_compares_modes_on_common_physical_grid():
     mf = interpolate_mode_shapes(xf, expand_out_of_plane_modes(fine, qf), target)
     mac = modal_assurance_matrix(mc, mf)
     assert np.all(np.max(mac, axis=1) > 0.98)
+
+
+def test_sequential_coupled_mode_tracking_across_rotation_speed_sweep():
+    from mode_tracking import track_mode_sequence
+    data = [
+        coupled_modal_data(make_coupled(omega, 10), 5)
+        for omega in (0.0, 50.0, 100.0, 150.0, 200.0, 300.0)
+    ]
+    tracked = track_mode_sequence(data)
+    assert tracked["frequencies"].shape == (6, 5)
+    assert tracked["mac_scores"].shape == (6, 5)
+    assert np.all(np.isfinite(tracked["frequencies"]))
+    assert np.all(np.isfinite(tracked["mac_scores"]))
+    for assignment in tracked["assignments"]:
+        assert len(set(assignment)) == 5
+
+
+def test_sequential_out_of_plane_tracking_across_rotation_speed_sweep():
+    from mode_tracking import track_mode_sequence
+    data = [
+        out_of_plane_modal_data(make_oop(omega, 10), 5)
+        for omega in (0.0, 50.0, 100.0, 150.0, 200.0, 300.0)
+    ]
+    tracked = track_mode_sequence(data)
+    assert tracked["frequencies"].shape == (6, 5)
+    assert tracked["mac_scores"].shape == (6, 5)
+    assert np.all(np.isfinite(tracked["frequencies"]))
+    assert np.all(np.isfinite(tracked["mac_scores"]))
+    for assignment in tracked["assignments"]:
+        assert len(set(assignment)) == 5
