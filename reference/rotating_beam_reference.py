@@ -483,11 +483,29 @@ class OutOfPlaneSystem:
         return M[np.ix_(free, free)], K[np.ix_(free, free)]
 
     def frequencies(self, n_modes: int = 6) -> np.ndarray:
+        """
+        Return out-of-plane natural frequencies after checking stiffness spectrum.
+
+        Tiny negative eigenvalues attributable to round-off are clipped to zero;
+        materially negative eigenvalues are reported as a stability/model issue.
+        """
         M, K = self.assemble()
         M, K = self.apply_bc(M, K)
         # Standard generalized eigenproblem (no gyroscopic term)
-        vals = eigh(K, M, eigvals_only=True)
-        return np.sqrt(np.maximum(vals, 0.0))[:n_modes]
+        values = eigh(K, M, eigvals_only=True)
+        tolerance = 1e-10
+        scale = max(1.0, float(np.max(np.abs(values))))
+        if np.min(values) < -tolerance * scale:
+            raise ValueError(
+                "Out-of-plane stiffness has materially negative eigenvalues."
+            )
+        frequencies = np.sqrt(np.maximum(values, 0.0))
+        if len(frequencies) < n_modes:
+            raise ValueError(
+                f"Requested {n_modes} modes, but only {len(frequencies)} "
+                "out-of-plane modes were found."
+            )
+        return frequencies[:n_modes]
 
 
 # ---------------------------------------------------------------------------
