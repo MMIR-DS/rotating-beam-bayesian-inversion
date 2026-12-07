@@ -272,3 +272,77 @@ def test_root_clamp_oop_removes_two_dofs():
     M, K = sys_.assemble()
     Mr, Kr = sys_.apply_bc(M, K)
     assert Mr.shape == (2 * 5, 2 * 5)  # 6 nodes * 2 - 2 = 10
+
+
+# ---------------------------------------------------------------------------
+# Rotating spectral diagnostics (Stage 3C)
+# ---------------------------------------------------------------------------
+
+def _coupled_state_spectrum(system):
+    """Build the first-order state matrix and return eigenpairs + diagnostics."""
+    M, G, K = system.assemble()
+    M, G, K = system.apply_bc(M, G, K)
+    n = M.shape[0]
+    Z = np.zeros((n, n))
+    eye = np.eye(n)
+    state = np.block([
+        [Z, eye],
+        [-np.linalg.solve(M, K), -np.linalg.solve(M, G)],
+    ])
+    values, vectors = np.linalg.eig(state)
+
+    residuals = []
+    for j, lam in enumerate(values):
+        q = vectors[:n, j]
+        residual = (lam**2 * M + lam * G + K) @ q
+        scale = (
+            abs(lam)**2 * np.linalg.norm(M)
+            + abs(lam) * np.linalg.norm(G)
+            + np.linalg.norm(K)
+        ) * np.linalg.norm(q)
+        residuals.append(np.linalg.norm(residual) / max(scale, np.finfo(float).tiny))
+
+    pair_errors = [
+        np.min(np.abs(values - np.conjugate(lam))) / max(1.0, abs(lam))
+        for lam in values
+    ]
+    return values, np.asarray(residuals), np.asarray(pair_errors)
+
+
+@pytest.mark.parametrize("omega", [0.0, 100.0, 500.0])
+def test_rotating_coupled_spectrum_has_small_quadratic_residuals_and_pairs(omega):
+    system = make_coupled(omega, 8, hub_radius=0.1)
+    values, residuals, pair_errors = _coupled_state_spectrum(system)
+    n = system.n_dofs - 3
+
+    assert len(values) == 2 * n
+    assert np.count_nonzero(values.imag > 1e-7) == n
+    assert np.count_nonzero(values.imag < -1e-7) == n
+    assert np.max(np.abs(values.real)) < 1e-6
+    assert np.max(residuals) < 1e-10
+    assert np.max(pair_errors) < 1e-10
+
+
+@pytest.mark.parametrize("omega", [0.0, 150.0, 500.0])
+def test_rotating_mesh_refinement_converges_for_both_bending_subsystems(omega):
+    coupled = [make_coupled(omega, ne).frequencies(1)[0] for ne in (4, 8, 16, 32)]
+    oop = [make_oop(omega, ne).frequencies(1)[0] for ne in (4, 8, 16, 32)]
+
+    coupled_errors = [abs(coupled[i + 1] - coupled[i]) for i in range(3)]
+    oop_errors = [abs(oop[i + 1] - oop[i]) for i in range(3)]
+
+    assert coupled_errors[2] < coupled_errors[0]
+    assert oop_errors[2] < oop_errors[0]
+    assert coupled_errors[2] < 1e-3
+    assert oop_errors[2] < 1e-3
+
+
+def test_rotating_spectrum_frequencies_increase_with_hub_radius_in_both_planes():
+    omega = 150.0
+    coupled_a0 = make_coupled(omega, 12, hub_radius=0.0).frequencies(1)[0]
+    coupled_a1 = make_coupled(omega, 12, hub_radius=0.1).frequencies(1)[0]
+    oop_a0 = make_oop(omega, 12, hub_radius=0.0).frequencies(1)[0]
+    oop_a1 = make_oop(omega, 12, hub_radius=0.1).frequencies(1)[0]
+
+    assert coupled_a1 > coupled_a0
+    assert oop_a1 > oop_a0
