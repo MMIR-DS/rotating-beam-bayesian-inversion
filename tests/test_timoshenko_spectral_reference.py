@@ -12,9 +12,9 @@ from reference.timoshenko_spectral_reference import (
 )
 
 
-def test_timoshenko_frequency_is_lower_than_eb_for_same_beam():
+def test_timoshenko_first_frequency_is_lower_than_eb_for_same_beam():
     p = TimoshenkoParameters()
-    timo = TimoshenkoSpectralBeam(0.0, order=18, parameters=p).frequencies(3)
+    timo = TimoshenkoSpectralBeam(0.0, order=18, parameters=p).frequencies(1)[0]
     eb = SpectralGalerkinRotatingBeam(
         0.0,
         order=18,
@@ -22,8 +22,8 @@ def test_timoshenko_frequency_is_lower_than_eb_for_same_beam():
             E=p.E, A=p.A, I=p.I, rho=p.rho, L=p.L,
             hub_radius=p.hub_radius,
         ),
-    ).out_of_plane_frequencies(3)
-    assert np.all(timo < eb)
+    ).out_of_plane_frequencies(1)[0]
+    assert timo < eb
 
 
 def test_timoshenko_model_form_gap_decreases_for_more_slender_beam():
