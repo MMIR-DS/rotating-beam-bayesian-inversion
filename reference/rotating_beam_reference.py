@@ -366,20 +366,78 @@ class CoupledSystem:
         free = list(range(3, self.n_dofs))
         return M[np.ix_(free, free)], G[np.ix_(free, free)], K[np.ix_(free, free)]
 
-    def frequencies(self, n_modes: int = 6) -> np.ndarray:
-        """Positive imaginary eigenvalues of the state-space system."""
+    def eigenvalues(self) -> np.ndarray:
+        """
+        Return the full state-space spectrum after numerical quality checks.
+
+        The model is conservative. Materially nonzero real parts, non-oscillatory
+        eigenvalues, poor quadratic eigenpair residuals, or missing conjugate
+        partners are rejected rather than silently reported as frequencies.
+        """
         M, G, K = self.assemble()
         M, G, K = self.apply_bc(M, G, K)
         n = M.shape[0]
         Z = np.zeros((n, n))
-        I = np.eye(n)
-        A = np.block([
-            [Z, I],
+        identity = np.eye(n)
+        state = np.block([
+            [Z, identity],
             [-np.linalg.solve(M, K), -np.linalg.solve(M, G)]
         ])
-        vals = eig(A, right=False)
-        pos = np.imag(vals)[np.imag(vals) > 1e-8]
-        return np.sort(pos)[:n_modes]
+        values, vectors = eig(state, right=True)
+
+        tolerance = 1e-8
+        scaled_real_parts = np.abs(values.real) / np.maximum(1.0, np.abs(values))
+        if np.max(scaled_real_parts) > tolerance:
+            raise ValueError(
+                "Spectrum contains materially nonzero real parts; "
+                "do not interpret this case as stable natural frequencies."
+            )
+
+        scaled_imag_parts = np.abs(values.imag) / np.maximum(1.0, np.abs(values))
+        if np.any(scaled_imag_parts <= tolerance):
+            raise ValueError(
+                "Spectrum contains non-oscillatory or near-zero eigenvalues."
+            )
+
+        residuals = []
+        for j, lam in enumerate(values):
+            q = vectors[:n, j]
+            residual = (lam**2 * M + lam * G + K) @ q
+            denominator = (
+                abs(lam)**2 * np.linalg.norm(M)
+                + abs(lam) * np.linalg.norm(G)
+                + np.linalg.norm(K)
+            ) * np.linalg.norm(q)
+            residuals.append(
+                np.linalg.norm(residual) / max(denominator, np.finfo(float).tiny)
+            )
+        if np.max(residuals) > tolerance:
+            raise ValueError("State-space eigenpair residual exceeds tolerance.")
+
+        pair_errors = [
+            np.min(np.abs(values - np.conjugate(lam))) / max(1.0, abs(lam))
+            for lam in values
+        ]
+        if np.max(pair_errors) > tolerance:
+            raise ValueError("Spectrum does not satisfy conjugate-pair symmetry.")
+
+        positive = np.count_nonzero(values.imag > 0)
+        negative = np.count_nonzero(values.imag < 0)
+        if positive != negative:
+            raise ValueError("Positive/negative imaginary eigenvalue counts differ.")
+
+        return values
+
+    def frequencies(self, n_modes: int = 6) -> np.ndarray:
+        """Return positive natural frequencies only after spectral checks pass."""
+        values = self.eigenvalues()
+        positive = np.sort(values.imag[values.imag > 0])
+        if len(positive) < n_modes:
+            raise ValueError(
+                f"Requested {n_modes} modes, but only {len(positive)} "
+                "positive-frequency modes were found."
+            )
+        return positive[:n_modes]
 
 
 @dataclass
