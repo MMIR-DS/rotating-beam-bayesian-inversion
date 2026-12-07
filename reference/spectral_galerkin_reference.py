@@ -45,7 +45,7 @@ def _legendre_basis(order, xi, length, power):
         values[:, j] = s**power * p0
         if power == 1:
             first[:, j] = (p0 + 2.0 * s * p1) / length
-            second[:, j] = 4.0 * p1 / length**2
+            second[:, j] = 4.0 * (p1 + s * p2) / length**2
         else:
             first[:, j] = (2.0 * s * p0 + 2.0 * s**2 * p1) / length
             second[:, j] = (
@@ -56,14 +56,6 @@ def _legendre_basis(order, xi, length, power):
 
 def _integrate(left, right, weights):
     return left.T @ (weights[:, None] * right)
-
-
-def _mass_orthonormalize(values, first, second, weights):
-    """Apply a common basis transform so integral(phi_i*phi_j)=delta_ij."""
-    gram = _integrate(values, values, weights)
-    chol = np.linalg.cholesky(gram)
-    transform = np.linalg.solve(chol.T, np.eye(gram.shape[0]))
-    return values @ transform, first @ transform, second @ transform
 
 
 class SpectralGalerkinRotatingBeam:
@@ -94,12 +86,6 @@ class SpectralGalerkinRotatingBeam:
         )
         self.b, self.b_x, self.b_xx = _legendre_basis(
             self.order, xi, self.p.L, power=2
-        )
-        self.u, self.u_x, self.u_xx = _mass_orthonormalize(
-            self.u, self.u_x, self.u_xx, self.weights
-        )
-        self.b, self.b_x, self.b_xx = _mass_orthonormalize(
-            self.b, self.b_x, self.b_xx, self.weights
         )
 
     def coupled_matrices(self):
