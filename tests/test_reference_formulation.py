@@ -333,8 +333,10 @@ def test_rotating_mesh_refinement_converges_for_both_bending_subsystems(omega):
 
     assert coupled_errors[2] < coupled_errors[0]
     assert oop_errors[2] < oop_errors[0]
-    assert coupled_errors[2] < 1e-3
-    assert oop_errors[2] < 1e-3
+    # Use relative inter-mesh changes: the coupled and out-of-plane
+    # frequencies have different scales, especially at high rotation speed.
+    assert coupled_errors[2] / abs(coupled[-1]) < 1e-5
+    assert oop_errors[2] / abs(oop[-1]) < 1e-5
 
 
 def test_rotating_spectrum_frequencies_increase_with_hub_radius_in_both_planes():
