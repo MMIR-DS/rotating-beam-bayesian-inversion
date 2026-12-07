@@ -1,11 +1,10 @@
 """Independent Chebyshev-collocation reference for the rotating beam.
 
 This module is deliberately independent of the Hermite finite-element assembly.
-It discretizes the recovered *strong-form PDEs* using global Chebyshev
+It discretizes the recovered strong-form PDEs using global Chebyshev
 polynomials and enforces clamped/free boundary conditions by row replacement.
 
-The method is a numerical cross-check, not a different physical beam theory:
-it uses the same Euler-Bernoulli assumptions and recovered report equations.
+It is a numerical cross-check, not a different physical beam theory.
 """
 from __future__ import annotations
 
@@ -37,7 +36,6 @@ def chebyshev_differentiation(order: int, length: float):
         raise ValueError("Chebyshev order must be at least 8.")
     if length <= 0:
         raise ValueError("length must be positive.")
-
     n = order
     j = np.arange(n + 1)
     x_desc = np.cos(np.pi * j / n)
@@ -48,8 +46,6 @@ def chebyshev_differentiation(order: int, length: float):
     dx = xx - xx.T
     d = np.outer(c, 1.0 / c) / (dx + np.eye(n + 1))
     d -= np.diag(np.sum(d, axis=1))
-
-    # Reverse to ascending coordinates, then map [-1,1] to [0,L].
     d1 = (2.0 / length) * d[::-1, ::-1]
     nodes = 0.5 * length * (x_desc[::-1] + 1.0)
     derivatives = [np.eye(n + 1), d1]
@@ -66,7 +62,6 @@ def centrifugal_tension_without_omega2(x, p: BeamParameters):
 
 
 def _replace_boundary_row(M, C, K, row, operator):
-    """Impose one homogeneous boundary equation in the stiffness block."""
     M[row, :] = 0.0
     C[row, :] = 0.0
     K[row, :] = operator
@@ -113,16 +108,19 @@ class ChebyshevRotatingBeam:
         )
         K = np.block([[K_u, zero], [zero, K_v]])
 
-        # Ascending nodes: index 0 is the clamped root; index -1 is free tip.
-        for row, op in (
-            (0, eye[0]),
-            (n - 1, self.D1[-1]),
-            (n, eye[0]),
-            (n + 1, self.D1[0]),
-            (2 * n - 2, self.D2[-1]),
-            (2 * n - 1, self.D3[-1]),
-        ):
-            M, C, K = _replace_boundary_row(M, C, K, row, op)
+        # Each operator must occupy its own field block in the 2n pencil.
+        boundary_rows = (
+            (0, eye[0], 0),
+            (n - 1, self.D1[-1], 0),
+            (n, eye[0], n),
+            (n + 1, self.D1[0], n),
+            (2 * n - 2, self.D2[-1], n),
+            (2 * n - 1, self.D3[-1], n),
+        )
+        for row, local_operator, offset in boundary_rows:
+            operator = np.zeros(2 * n)
+            operator[offset:offset + n] = local_operator
+            M, C, K = _replace_boundary_row(M, C, K, row, operator)
         return M, C, K
 
     def out_of_plane_matrices(self):
@@ -189,15 +187,15 @@ class ChebyshevRotatingBeam:
         values, vectors = eig(left, right, right=True)
         finite = np.isfinite(values) & (np.abs(values) < 1e14)
         selected = np.flatnonzero(finite & (values.imag > 1e-7))
-        selected = selected[np.argsort(values[selected].imag)]
-        selected = selected[:n_modes]
+        selected = selected[np.argsort(values[selected].imag)][:n_modes]
         return values[selected], vectors[:2 * self.n, selected]
 
     def out_of_plane_modes(self, n_modes=8):
         M, K = self.out_of_plane_matrices()
         values, vectors = eig(K, M, right=True)
         finite = np.isfinite(values) & (np.abs(values) < 1e14)
-        positive = np.flatnonzero(finite & (np.abs(values.imag) < 1e-6)
-                                  & (values.real > 1e-7))
+        positive = np.flatnonzero(
+            finite & (np.abs(values.imag) < 1e-6) & (values.real > 1e-7)
+        )
         positive = positive[np.argsort(values[positive].real)][:n_modes]
         return np.sqrt(values[positive].real), vectors[:, positive]
