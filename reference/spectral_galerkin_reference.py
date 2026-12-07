@@ -88,6 +88,13 @@ class SpectralGalerkinRotatingBeam:
             self.order, xi, self.p.L, power=2
         )
 
+    def _basis_at(self, x, power):
+        x = np.asarray(x, dtype=float)
+        if x.ndim != 1 or np.any(x < 0.0) or np.any(x > self.p.L):
+            raise ValueError("Evaluation coordinates must be a 1-D array in [0,L].")
+        xi = 2.0 * x / self.p.L - 1.0
+        return _legendre_basis(self.order, xi, self.p.L, power)[0]
+
     def coupled_matrices(self):
         """Return M,C,K from the recovered axial/in-plane weak form."""
         p, om, w = self.p, self.omega, self.weights
@@ -154,6 +161,16 @@ class SpectralGalerkinRotatingBeam:
         values, _ = self.coupled_eigenpairs(n_modes)
         return np.sort(values.imag)
 
+    def coupled_mode_shapes(self, x, n_modes=8):
+        """Return complex displacement fields [u,v] with shape (points,2,modes)."""
+        _, coefficients = self.coupled_eigenpairs(n_modes)
+        basis_u = self._basis_at(x, power=1)
+        basis_v = self._basis_at(x, power=2)
+        n = self.order
+        u = basis_u @ coefficients[:n, :]
+        v = basis_v @ coefficients[n:, :]
+        return np.stack((u, v), axis=1)
+
     def out_of_plane_eigenpairs(self, n_modes=8):
         M, K = self.out_of_plane_matrices()
         values, vectors = eigh(K, M)
@@ -164,3 +181,9 @@ class SpectralGalerkinRotatingBeam:
     def out_of_plane_frequencies(self, n_modes=8):
         frequencies, _ = self.out_of_plane_eigenpairs(n_modes)
         return frequencies
+
+    def out_of_plane_mode_shapes(self, x, n_modes=8):
+        """Return complex displacement fields [w] with shape (points,1,modes)."""
+        _, coefficients = self.out_of_plane_eigenpairs(n_modes)
+        basis_w = self._basis_at(x, power=2)
+        return (basis_w @ coefficients)[:, None, :]
