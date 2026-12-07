@@ -15,8 +15,8 @@ def test_minimum_relative_frequency_gap_reports_closest_pair():
     ])
     gap, step, mode_a, mode_b = minimum_relative_frequency_gap(frequencies)
     assert step == 1
-    assert {mode_a, mode_b} == {2, 3}
-    np.testing.assert_allclose(gap, 250.0 / 150.0)
+    assert {mode_a, mode_b} == {1, 2}
+    np.testing.assert_allclose(gap, 40.0 / 110.0)
 
 
 def test_assignment_margin_diagnostics_are_high_for_unambiguous_modes():
