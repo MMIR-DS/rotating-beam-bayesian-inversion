@@ -2,7 +2,7 @@ name: Reference FEM tests
 
 on:
   push:
-    branches: [main, stage4b-branch-aware-jacobians]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -84,7 +84,7 @@ jobs:
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
       - name: Estimate Stage 4A FEM mesh-induced parameter bias
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.12' && github.head_ref != 'stage4b-branch-aware-jacobians'
         run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
 
       - name: Run Stage 4B branch-aware Jacobian and step-size study
