@@ -232,10 +232,15 @@ def _fim_metrics(observation, jacobian, sigma, parameter_scales):
     condition = float(positive[0] / positive[-1]) if rank else float("inf")
     fim = standardized_jacobian.T @ standardized_jacobian
     correlation = None
-    if rank == 7:
-        covariance = np.linalg.inv(fim)
-        sd = np.sqrt(np.diag(covariance))
-        correlation = covariance / np.outer(sd, sd)
+    if rank == 7 and condition < 1e10:
+        covariance = np.linalg.pinv(fim, rcond=1e-12)
+        sd = np.sqrt(np.maximum(np.diag(covariance), 0.0))
+        denominator = np.outer(sd, sd)
+        correlation = np.divide(
+            covariance, denominator,
+            out=np.full_like(covariance, np.nan),
+            where=denominator > 0,
+        )
     return {
         "rank": rank,
         "singular_values": singular_values.tolist(),
