@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legval, legder
-from scipy.linalg import eig, eigh
+from scipy.linalg import cholesky, eig, eigh, solve_triangular
 from scipy.special import eval_jacobi
 
 
@@ -198,9 +198,20 @@ class SpectralGalerkinRotatingBeam:
         right = np.block([[eye, zero], [zero, M]])
         return left, right
 
-    def coupled_eigenpairs(self, n_modes=8):
+    def coupled_eigenpairs(self, n_modes=8, mass_normalize=False):
         M, C, K = self.coupled_matrices()
-        left, right = self._state_pencil(M, C, K)
+        if mass_normalize:
+            # q = L^{-T} z, M = L L^T. This congruence transformation gives
+            # an identity mass matrix without changing the physical QEP roots.
+            L = cholesky(M, lower=True)
+            LinvT = solve_triangular(L.T, np.eye(M.shape[0]), lower=False)
+            C_s = solve_triangular(L, C, lower=True) @ LinvT
+            K_s = solve_triangular(L, K, lower=True) @ LinvT
+            M_s = np.eye(M.shape[0])
+            left, right = self._state_pencil(M_s, C_s, K_s)
+        else:
+            LinvT = None
+            left, right = self._state_pencil(M, C, K)
         values, vectors = eig(left, right, right=True)
         positive = np.flatnonzero(np.isfinite(values) & (values.imag > 1e-7))
         positive = positive[np.argsort(values[positive].imag)][:n_modes]
@@ -210,15 +221,20 @@ class SpectralGalerkinRotatingBeam:
         scaled_real = np.abs(selected.real) / np.maximum(1.0, np.abs(selected))
         if np.max(scaled_real) > 2e-7:
             raise ValueError("Spectral-Galerkin coupled modes have nonzero real parts.")
-        return selected, vectors[:M.shape[0], positive]
+        coefficients = vectors[:M.shape[0], positive]
+        if mass_normalize:
+            coefficients = LinvT @ coefficients
+        return selected, coefficients
 
-    def coupled_frequencies(self, n_modes=8):
-        values, _ = self.coupled_eigenpairs(n_modes)
+    def coupled_frequencies(self, n_modes=8, mass_normalize=False):
+        values, _ = self.coupled_eigenpairs(n_modes, mass_normalize=mass_normalize)
         return np.sort(values.imag)
 
-    def coupled_mode_shapes(self, x, n_modes=8):
+    def coupled_mode_shapes(self, x, n_modes=8, mass_normalize=False):
         """Return complex displacement fields [u,v] with shape (points,2,modes)."""
-        _, coefficients = self.coupled_eigenpairs(n_modes)
+        _, coefficients = self.coupled_eigenpairs(
+            n_modes, mass_normalize=mass_normalize
+        )
         basis_u = self._basis_at(x, power=1)
         basis_v = self._basis_at(x, power=2)
         n = self.order
