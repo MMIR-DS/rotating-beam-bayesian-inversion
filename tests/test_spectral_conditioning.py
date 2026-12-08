@@ -39,3 +39,36 @@ def test_jacobi_basis_spans_same_trial_space_with_better_mass_conditioning():
         rtol=5e-6,
         atol=1e-8,
     )
+
+
+def test_mass_normalized_qep_preserves_frequencies_and_mode_shapes():
+    import numpy as np
+    from spectral_galerkin_reference import SpectralGalerkinRotatingBeam
+
+    model = SpectralGalerkinRotatingBeam(
+        100.0, 16, BeamParameters(), basis_family="jacobi"
+    )
+    ordinary = model.coupled_frequencies(5, mass_normalize=False)
+    normalized = model.coupled_frequencies(5, mass_normalize=True)
+    np.testing.assert_allclose(normalized, ordinary, rtol=2e-7, atol=1e-8)
+
+    x = np.linspace(0.0, 1.0, 101)
+    shapes_ordinary = model.coupled_mode_shapes(x, 4, mass_normalize=False)
+    shapes_normalized = model.coupled_mode_shapes(x, 4, mass_normalize=True)
+    from run_spectral_refinement import displacement_mac
+    mac = displacement_mac(
+        shapes_ordinary.reshape(-1, 4),
+        shapes_normalized.reshape(-1, 4),
+    )
+    assert np.min(np.max(mac, axis=1)) > 0.99999
+
+
+def test_mass_normalized_high_order_coupled_modes_pass_existing_gate():
+    from spectral_galerkin_reference import SpectralGalerkinRotatingBeam
+
+    model = SpectralGalerkinRotatingBeam(
+        500.0, 32, BeamParameters(), basis_family="jacobi"
+    )
+    frequencies = model.coupled_frequencies(6, mass_normalize=True)
+    assert len(frequencies) == 6
+    assert all(frequency > 0.0 for frequency in frequencies)
