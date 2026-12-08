@@ -1,0 +1,77 @@
+import numpy as np
+from scipy.linalg import eigvalsh
+
+from reference.compliant_root_rotating_beam import DimensionlessCompliantRootBeam
+
+
+def _model(**kwargs):
+    return DimensionlessCompliantRootBeam(
+        theta=np.array([0.0, 0.1, 31.6]),
+        omega_bar=0.25,
+        order=10,
+        root_axial_ratio=100.0,
+        root_transverse_ratio=100.0,
+        root_rotation_ratio=100.0,
+        **kwargs,
+    )
+
+
+def test_compliant_root_matrix_structure_and_positive_support_energy():
+    model = _model(root_loss_time=0.01)
+    matrices = model.matrices()
+    M = matrices["M"]
+    Cgyro = matrices["C_gyro"]
+    Croot = matrices["C_root"]
+    Kroot = matrices["K_root"]
+
+    assert M.shape == (20, 20)
+    np.testing.assert_allclose(M, M.T, rtol=0.0, atol=1e-13)
+    np.testing.assert_allclose(Cgyro, -Cgyro.T, rtol=0.0, atol=1e-13)
+    np.testing.assert_allclose(Kroot, Kroot.T, rtol=0.0, atol=1e-13)
+    np.testing.assert_allclose(Croot, 0.01 * Kroot, rtol=1e-13, atol=1e-13)
+    assert np.min(eigvalsh(M)) > 0.0
+    assert np.min(eigvalsh(Kroot)) >= -1e-10
+    assert np.min(eigvalsh(Croot)) >= -1e-10
+
+
+def test_zero_root_loss_recovers_conservative_spectrum():
+    result = _model(root_loss_time=0.0).eigenpairs(n_modes=6)
+    assert np.max(np.abs(result["eigenvalues"].real)) < 2e-7
+    assert np.all(result["frequencies"] > 0.0)
+    assert np.max(result["damping_ratios"]) < 2e-7
+
+
+def test_kelvin_voigt_root_loss_produces_decaying_modes():
+    result = _model(root_loss_time=1e-3).eigenpairs(n_modes=6)
+    assert np.all(result["decay_rates"] > 0.0)
+    assert np.all(result["damping_ratios"] > 0.0)
+    assert np.all(result["damping_ratios"] < 1.0)
+
+
+def test_increasing_root_spring_stiffness_increases_rest_frequencies():
+    common = dict(
+        theta=np.array([0.0, 0.1, 31.6]),
+        omega_bar=0.0,
+        order=10,
+        root_loss_time=0.0,
+    )
+    soft = DimensionlessCompliantRootBeam(
+        **common,
+        root_axial_ratio=10.0,
+        root_transverse_ratio=10.0,
+        root_rotation_ratio=10.0,
+    ).eigenpairs(n_modes=6)["frequencies"]
+    stiff = DimensionlessCompliantRootBeam(
+        **common,
+        root_axial_ratio=100.0,
+        root_transverse_ratio=100.0,
+        root_rotation_ratio=100.0,
+    ).eigenpairs(n_modes=6)["frequencies"]
+    assert np.all(stiff >= soft - 1e-9)
+    assert np.any(stiff > soft + 1e-5)
+
+
+def test_root_loss_time_tends_to_zero_continuously():
+    undamped = _model(root_loss_time=0.0).eigenpairs(n_modes=6)["frequencies"]
+    lightly_damped = _model(root_loss_time=1e-8).eigenpairs(n_modes=6)["frequencies"]
+    np.testing.assert_allclose(lightly_damped, undamped, rtol=2e-7, atol=2e-8)
