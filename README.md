@@ -28,12 +28,12 @@ Research code for independently reconstructing the rotating cantilever-beam form
 
 - `original/rotating_blade_fem_updated.py` — supplied legacy implementation, preserved unchanged.
 - `reference/rotating_beam_reference.py` — independent Hermite FEM reconstruction of both recovered subsystems.
-- `reference/spectral_galerkin_reference.py` — independent Legendre spectral-Galerkin discretization assembled from the weak forms.
+- `reference/spectral_galerkin_reference.py` — independent Legendre/Jacobi spectral-Galerkin discretizations assembled from the weak forms; the Jacobi family is mass-orthogonal within each field and spans the same polynomial trial space.
 - `reference/timoshenko_spectral_reference.py` — simplified out-of-plane Timoshenko model-form probe; not a complete rotating coupled Timoshenko rotor model.
 - `reference/mode_tracking.py` — complex MAC, global assignment, phase alignment and common-grid mode interpolation.
 - `analysis/run_mode_sweep.py` — operating-speed tracking diagnostics and h-refinement comparisons.
 - `analysis/run_model_form_comparison.py` — Euler–Bernoulli/Timoshenko out-of-plane comparison under explicitly illustrative assumptions.
-- `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds, including explicit recording of rejected spectral solves.
+- `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families, including explicit recording of rejected spectral solves.
 
 ## Current verification evidence
 
@@ -66,7 +66,7 @@ python analysis/run_model_form_comparison.py
 python analysis/run_spectral_refinement.py --output results/spectral_refinement\npython analysis/run_spectral_conditioning.py --output results/spectral_conditioning
 ```
 
-The default hub radius is zero for the mode-sweep and p-refinement scripts unless explicitly supplied. Replace it with a sourced physical value before interpreting results as representative of a particular rotor.
+The p-refinement and conditioning scripts compare Legendre and Jacobi bases by default. The default hub radius is zero for the mode-sweep and p-refinement scripts unless explicitly supplied. Replace it with a sourced physical value before interpreting results as representative of a particular rotor.
 
 ## Research integrity
 
