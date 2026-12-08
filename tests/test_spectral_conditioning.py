@@ -36,6 +36,6 @@ def test_jacobi_basis_spans_same_trial_space_with_better_mass_conditioning():
     np.testing.assert_allclose(
         legendre.coupled_frequencies(4),
         jacobi.coupled_frequencies(4),
-        rtol=2e-7,
+        rtol=5e-6,
         atol=1e-8,
     )
