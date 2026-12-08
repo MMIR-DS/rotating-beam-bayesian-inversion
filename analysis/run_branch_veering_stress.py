@@ -141,8 +141,11 @@ def main():
         "modes": args.modes,
         "minimum_mac_gate": 0.5,
         "minimum_baseline_transition_mac": diagnostics["minimum_baseline_transition_mac"],
+        "minimum_baseline_assignment_margin": diagnostics["minimum_baseline_assignment_margin"],
         "minimum_parameter_match_mac": diagnostics["minimum_parameter_match_mac"],
+        "minimum_parameter_assignment_margin": diagnostics["minimum_parameter_assignment_margin"],
         "minimum_perturbed_transition_mac": diagnostics["minimum_perturbed_transition_mac"],
+        "minimum_perturbed_assignment_margin": diagnostics["minimum_perturbed_assignment_margin"],
         "maximum_branch_vs_sorted_relative_jacobian_difference": max(
             row["relative_jacobian_difference"] for row in rows
         ),
