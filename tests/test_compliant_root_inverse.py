@@ -65,6 +65,9 @@ def test_compliant_root_fixed_physical_frequency_and_damping_jacobians():
     assert result["jacobians"]["out_of_plane_frequency"].shape == (6, 7)
     assert result["jacobians"]["combined_frequency_damping"].shape == (24, 7)
     assert result["jacobians"]["combined_frequency_damping_sorted"].shape == (24, 7)
+    assert result["baseline_observations"]["combined_shape"].size > 0
+    assert result["jacobians"]["combined_frequency_damping_shape"].shape[1] == 7
+    assert result["fim_metrics"]["combined_shape"]["rank"] <= 7
     assert result["fim_metrics"]["combined_frequency_damping"]["rank"] <= 7
     assert result["diagnostics"]["minimum_parameter_match_mac"] >= 0.5
     assert result["diagnostics"]["minimum_perturbed_transition_mac"] >= 0.5
@@ -72,6 +75,9 @@ def test_compliant_root_fixed_physical_frequency_and_damping_jacobians():
     assert result["diagnostics"]["combined_fim_stack_relative_error"] < 1e-12
     assert result["diagnostics"]["sorted_combined_jacobian_stack_relative_error"] < 1e-12
     assert result["diagnostics"]["sorted_combined_fim_stack_relative_error"] < 1e-12
+    assert result["diagnostics"]["frequency_shape_fim_stack_relative_error"] < 1e-12
+    assert result["diagnostics"]["damping_shape_fim_stack_relative_error"] < 1e-12
+    assert result["diagnostics"]["frequency_damping_shape_fim_stack_relative_error"] < 1e-12
 
 
 def test_fixed_physical_tracking_grid_deduplicates_floating_point_targets():
