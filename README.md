@@ -360,3 +360,28 @@ The current result supports a practical conclusion within this reconstructed mod
 This is not proof that a physical bending sensor can isolate these modal frequencies. The branch labels use zero-speed modal mass participation and numerical continuation; they do not model sensor placement, transfer functions, mode-shape measurement, excitation, damping, or practical peak-picking. The diagnostic holds dimensionless speed fixed and uses a single local finite-difference step per geometry parameter. The selected small steps are consistent with the earlier full-set step-size study, but subset-specific step-size convergence remains a follow-up robustness check. The model remains illustrative and simulation-only; root compliance and experimental validation are absent.
 
 The next priority is to test whether the apparent complementarity persists under explicit measurement operators: first add mode-shape observation sensitivities at candidate beam locations, then compare frequency-only, mode-shape-only and combined observations. Do not yet start Bayesian sampling or claim a sensor layout.
+
+
+### Point mode-shape measurement-operator study — CI run 185
+
+The new `analysis/run_mode_shape_measurement_identifiability.py` diagnostic completed in [CI run 185](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48088003246). The full pytest matrix and numerical workflow passed on Python 3.10, 3.11 and 3.12; the point mode-shape diagnostic ran on Python 3.12. The diagnostic artifact was inspected from the Python 3.12 job.
+
+The study used six illustrative parameter configurations (\\(\\alpha=31.6,70\\), \\(\\bar a=0.05,0.1,0.25\\)), six coupled branches, 15 target dimensionless speeds from 0 to 5, and four candidate point locations \\(x/L=0.25,0.5,0.75,0.9\\). Axial and in-plane displacement components were sampled as complex modal fields. Each field component was normalized by its spatial L2 norm over 401 points; phase was aligned to the corresponding baseline zero-speed branch. Branch class was assigned from axial mass fraction at rest (\\(\\geq0.8\\) axial, \\(\\leq0.2\\) bending); mixed branches were excluded. The finite-difference Jacobians used the declared standardized parameter scales \\((0.01,0.01,0.01\\alpha)\\), relative frequency-noise scenario \\(10^{-3}\\), and absolute normalized-shape-noise scenario \\(10^{-3}\\).
+
+Branch correspondence was stable in the tested cases: minimum continuation MAC was 0.9999732 and minimum zero-speed parameter-match MAC was effectively 1.0. This supports the numerical consistency of the tracked shape derivatives for these configurations; it is not a universal guarantee near every modal interaction.
+
+At fixed dimensionless speed, shape-only observations have formal rank 2, not 3, because normalized shapes are invariant to \\(\\log\\omega_b\\) under this convention. The identifiable-subspace condition numbers at maximum dimensionless speed 5, medians across the six configurations, were:
+
+| Observation set | Formal rank | Median identifiable-subspace condition |
+|---|---:|---:|
+| Shape-only, bending-channel shapes | 2 | 2.97 |
+| Shape-only, axial-channel shapes | 2 | 11.70 |
+| All six coupled frequencies only | 3 | 5.37 |
+| All six frequencies + bending-channel shapes | 3 | 5.35 |
+| All six frequencies + axial-channel shapes | 3 | 5.37 |
+
+The small change when all six frequencies are already observed is expected: those frequency observations are comparatively informative in this local design. Shape data have a larger effect when frequency observations are restricted. At maximum speed 5, adding bending-channel shapes reduced the median condition from about 2,155 to 312 for bending-dominated frequencies; adding axial-channel shapes reduced it from about 15,475 to 1,987 for axial-dominated frequencies. These remain formal local linear FIM diagnostics, not posterior uncertainty or evidence that a physical sensor can isolate the selected branches.
+
+Bending-channel shape finite-difference sensitivity was small across the tested steps (maximum relative changes about \\(2.9\\times10^{-4}\\) for the hub-ratio derivative and \\(8.1\\times10^{-5}\\) for alpha). Axial-channel shape derivatives were less stable for the tested hub step choices (maximum relative change about 1.07), so those derivatives should not be treated as step-converged. This is a reason to prioritize bending-channel and fixed-physical-speed robustness checks, not to discard the axial channel outright.
+
+Important limitations: the point observations are idealized normalized displacement values, not calibrated sensor outputs. No sensor transfer function, spatial averaging, sensor noise covariance, damping, root compliance, excitation/observability, or experimental data is included. The four locations were evaluated together; no sensor-location optimization was performed. At fixed dimensionless speed, shape-only data cannot identify the frequency scale. The next controlled extension is to recompute shape sensitivities at fixed physical rotation speeds, where changing \\(\\omega_b\\) changes \\(\\bar\\Omega=\\Omega/\\omega_b\\). Bayesian sampling remains deferred.
