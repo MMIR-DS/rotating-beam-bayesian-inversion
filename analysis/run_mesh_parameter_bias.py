@@ -37,6 +37,7 @@ from reference.mesh_bias import (  # noqa: E402
     linearized_parameter_bias,
     richardson_extrapolate,
 )
+from reference.spectral_galerkin_reference import SpectralGalerkinRotatingBeam  # noqa: E402
 
 
 def _jsonable(value):
@@ -47,18 +48,28 @@ def _jsonable(value):
     return value
 
 
-def _tracked_mesh_frequencies(omega_bar, parameters, meshes, n_modes, grid_points):
-    """Solve and MAC-track each mesh at one fixed dimensionless speed."""
+def _tracked_mesh_frequencies(
+    omega_bar, parameters, meshes, n_modes, grid_points, spectral_order
+):
+    """Match each FEM mesh to the spectral reference using common-grid MAC."""
     omega = float(omega_bar * parameters.omega_b)
-    previous_shapes = None
-    previous_frequencies = None
-    previous_mesh = None
+    beam = parameters.beam_parameters()
+    spectral = SpectralGalerkinRotatingBeam(
+        omega=omega, order=spectral_order, parameters=beam
+    )
+    spectral_shapes = spectral.coupled_mode_shapes(
+        np.linspace(0.0, beam.L, grid_points),
+        n_modes=n_modes,
+        mass_normalize=True,
+    )
+    spectral_shapes = np.transpose(spectral_shapes, (2, 1, 0))
+
     records = []
     for mesh in meshes:
         diagnostics, frequencies, shapes, grid = solve_mesh_case(
             omega,
             mesh,
-            parameters.beam_parameters(),
+            beam,
             n_modes=n_modes,
             n_grid=grid_points,
         )
@@ -67,30 +78,32 @@ def _tracked_mesh_frequencies(omega_bar, parameters, meshes, n_modes, grid_point
                 f"FEM mesh rejected at Omega_bar={omega_bar}, mesh={mesh}: "
                 f"{diagnostics.get('rejection_reasons')}"
             )
-        if previous_shapes is None:
-            assignment = np.arange(n_modes)
-            transition_mac = np.ones(n_modes)
-            tracked_shapes = shapes
-            tracked_frequencies = frequencies
-        else:
-            mac = _modal_assurance_matrix(previous_shapes, shapes, grid)
-            rr, cc = linear_sum_assignment(1.0 - mac)
-            assignment = np.empty(n_modes, dtype=int)
-            assignment[rr] = cc
-            transition_mac = mac[np.arange(n_modes), assignment]
-            tracked_shapes = shapes[assignment]
-            tracked_frequencies = frequencies[assignment]
+        mac = _modal_assurance_matrix(spectral_shapes, shapes, grid)
+        rr, cc = linear_sum_assignment(1.0 - mac)
+        assignment = np.empty(n_modes, dtype=int)
+        assignment[rr] = cc
+        matched_mac = mac[np.arange(n_modes), assignment]
         records.append({
             "mesh": int(mesh),
-            "frequencies": np.asarray(tracked_frequencies, dtype=float),
-            "minimum_transition_mac": float(np.min(transition_mac)),
+            "frequencies": np.asarray(frequencies[assignment], dtype=float),
+            "shapes": shapes[assignment],
+            "minimum_spectral_to_fem_mac": float(np.min(matched_mac)),
+            "spectral_to_fem_mac": matched_mac.tolist(),
             "diagnostics": diagnostics,
         })
-        previous_shapes = tracked_shapes
-        previous_frequencies = tracked_frequencies
-        previous_mesh = mesh
-    return records
 
+    cross_mesh_mac = _modal_assurance_matrix(
+        records[0]["shapes"], records[1]["shapes"], grid
+    )
+    rr, cc = linear_sum_assignment(1.0 - cross_mesh_mac)
+    cross_assignment = np.empty(n_modes, dtype=int)
+    cross_assignment[rr] = cc
+    cross_mesh_min_mac = float(
+        np.min(cross_mesh_mac[np.arange(n_modes), cross_assignment])
+    )
+    for record in records:
+        record["minimum_cross_mesh_mac"] = cross_mesh_min_mac
+    return records
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -147,6 +160,7 @@ def main():
                     args.meshes,
                     args.modes,
                     args.grid_points,
+                    args.order,
                 )
                 coarse = tracked[0]
                 fine = tracked[1]
@@ -162,8 +176,11 @@ def main():
                     "fine": fine["frequencies"],
                     "extrapolated": extrapolated,
                     "fine_error": fine_error,
-                    "minimum_transition_mac": min(
-                        item["minimum_transition_mac"] for item in tracked
+                    "minimum_spectral_to_fem_mac": min(
+                        item["minimum_spectral_to_fem_mac"] for item in tracked
+                    ),
+                    "minimum_cross_mesh_mac": min(
+                        item["minimum_cross_mesh_mac"] for item in tracked
                     ),
                 }
                 for mode in range(args.modes):
@@ -179,8 +196,11 @@ def main():
                         "estimated_128_relative_mesh_error": float(
                             fine_error[mode] / extrapolated[mode]
                         ),
-                        "minimum_mesh_transition_mac": fem_by_speed[ratio][
-                            "minimum_transition_mac"
+                        "minimum_spectral_to_fem_mac": fem_by_speed[ratio][
+                            "minimum_spectral_to_fem_mac"
+                        ],
+                        "minimum_cross_mesh_mac": fem_by_speed[ratio][
+                            "minimum_cross_mesh_mac"
                         ],
                     })
 
@@ -217,8 +237,12 @@ def main():
                         ),
                         "parameter_scales": scales.tolist(),
                         "number_of_frequency_observations": int(f.size),
-                        "minimum_mesh_transition_mac": min(
-                            fem_by_speed[ratio]["minimum_transition_mac"]
+                        "minimum_spectral_to_fem_mac": min(
+                            fem_by_speed[ratio]["minimum_spectral_to_fem_mac"]
+                            for ratio in design_speeds
+                        ),
+                        "minimum_cross_mesh_mac": min(
+                            fem_by_speed[ratio]["minimum_cross_mesh_mac"]
                             for ratio in design_speeds
                         ),
                         "mesh_error_relative_rms": float(
@@ -306,10 +330,10 @@ def main():
                 "the rate is not re-estimated for every case here."
             ),
             "mode_correspondence": (
-                "FEM modes are matched between meshes using common-grid "
-                "displacement MAC and Hungarian assignment. Within each "
-                "speed, the four positive frequencies are initially ordered "
-                "by increasing frequency."
+                "FEM modes at each speed and mesh are matched to the spectral "
+                "order-16 mode shapes on a common grid using displacement MAC "
+                "and Hungarian assignment; cross-mesh MAC is also reported. "
+                "The frequency Jacobian uses the spectral frequency ordering."
             ),
             "parameter_scale_convention": {
                 "log_omega_b": 0.01,
