@@ -148,6 +148,21 @@ def _match_parameter_family(reference, candidate):
     return assignment, scores, margins
 
 
+def _mass_polarization(modes, mass):
+    """Return axial and in-plane bending mass fractions for modal vectors."""
+    vectors = np.asarray(modes)
+    n = vectors.shape[1] // 2
+    axial_mass = mass[:n, :n]
+    bending_mass = mass[n:, n:]
+    axial_rows, bending_rows = [], []
+    for row in vectors:
+        axial = np.real(np.diag(row[:n].conj().T @ axial_mass @ row[:n]))
+        bending = np.real(np.diag(row[n:].conj().T @ bending_mass @ row[n:]))
+        total = np.maximum(axial + bending, np.finfo(float).tiny)
+        axial_rows.append(axial / total)
+        bending_rows.append(bending / total)
+    return np.asarray(axial_rows), np.asarray(bending_rows)
+
 def branch_aware_jacobian(
     theta,
     target_speeds,
@@ -230,7 +245,15 @@ def branch_aware_jacobian(
         )
     baseline = np.vstack(baseline_frequency_sorted).reshape(-1)
 
+    target_modes = baseline_tracks["modes"][target_indices]
+    axial_fraction, bending_fraction = _mass_polarization(
+        target_modes, baseline_tracks["mass_matrix"]
+    )
     diagnostics = {
+        "target_axial_mass_fraction": axial_fraction.tolist(),
+        "target_bending_mass_fraction": bending_fraction.tolist(),
+        "zero_speed_axial_mass_fraction": axial_fraction[0].tolist(),
+        "zero_speed_bending_mass_fraction": bending_fraction[0].tolist(),
         "minimum_baseline_transition_mac": float(
             np.min(baseline_tracks["transition_mac"][1:])
         ),
