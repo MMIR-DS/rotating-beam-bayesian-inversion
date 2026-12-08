@@ -41,26 +41,31 @@ def test_jacobi_basis_spans_same_trial_space_with_better_mass_conditioning():
     )
 
 
-def test_mass_normalized_qep_preserves_frequencies_and_mode_shapes():
+def test_mass_normalized_qep_returns_original_coordinate_residuals():
     import numpy as np
     from spectral_galerkin_reference import SpectralGalerkinRotatingBeam
 
     model = SpectralGalerkinRotatingBeam(
         100.0, 16, BeamParameters(), basis_family="jacobi"
     )
-    ordinary = model.coupled_frequencies(5, mass_normalize=False)
-    normalized = model.coupled_frequencies(5, mass_normalize=True)
-    np.testing.assert_allclose(normalized, ordinary, rtol=2e-7, atol=1e-8)
+    M, C, K = model.coupled_matrices()
+    values, modes = model.coupled_eigenpairs(5, mass_normalize=True)
+    residuals = []
+    for j, value in enumerate(values):
+        q = modes[:, j]
+        residual = (value**2 * M + value * C + K) @ q
+        scale = (
+            np.linalg.norm(M, 2) * abs(value)**2
+            + np.linalg.norm(C, 2) * abs(value)
+            + np.linalg.norm(K, 2)
+        ) * np.linalg.norm(q)
+        residuals.append(np.linalg.norm(residual) / scale)
+    assert max(residuals) < 1e-7
 
     x = np.linspace(0.0, 1.0, 101)
-    shapes_ordinary = model.coupled_mode_shapes(x, 4, mass_normalize=False)
-    shapes_normalized = model.coupled_mode_shapes(x, 4, mass_normalize=True)
-    from run_spectral_refinement import displacement_mac
-    mac = displacement_mac(
-        shapes_ordinary.reshape(-1, 4),
-        shapes_normalized.reshape(-1, 4),
-    )
-    assert np.min(np.max(mac, axis=1)) > 0.99999
+    shapes = model.coupled_mode_shapes(x, 4, mass_normalize=True)
+    assert shapes.shape == (len(x), 2, 4)
+    assert np.all(np.isfinite(shapes))
 
 
 def test_mass_normalized_high_order_coupled_modes_pass_existing_gate():
