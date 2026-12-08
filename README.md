@@ -325,3 +325,38 @@ Results:
 Interpretation: although the tracked modes exchange bending/axial polarization through the veering region, the local parameter perturbations tested here did not change the frequency ordering at the observation points. Therefore frequency-sorted and branch-aware finite differences coincided. This is a configuration-specific consistency result, not proof that frequency sorting is generally safe near veering or for other parameter perturbations.
 
 The current diagnostic records assigned MAC values but not the best-versus-second-best assignment margin. High assigned MAC is reassuring but does not by itself quantify assignment uniqueness in a near-degenerate subspace. A margin diagnostic remains an open robustness check before closing Stage 4B. The benchmark speed is dimensionless and illustrative, not a physical RPM recommendation. The reconstructed Euler–Bernoulli model remains simulation-only; no experimental validation is claimed. Bayesian inversion remains deferred.
+
+
+### Coupled-mode observation-subset identifiability — CI run 174
+
+The new `analysis/run_coupled_mode_subset_identifiability.py` diagnostic completed successfully in the Python 3.12 job of [CI run 174](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48076127621). The full workflow and pytest suite passed on Python 3.10, 3.11 and 3.12. The expensive mode-subset diagnostic ran only on Python 3.12.
+
+The study used six illustrative configurations (\(\\alpha=31.6,70\), \(\\bar a=0.05,0.1,0.25\)), six coupled modes, order-16 Legendre spectral discretization, 15 target dimensionless speeds from 0 to 5, and five equal-count speed designs. Branch labels were initialized at rest and continued using mass-weighted complex MAC. At rest, modes were classified by axial mass fraction: bending-dominated \(\\leq0.2\), axial-dominated \(\\geq0.8\), and mixed otherwise. No mixed branches occurred in these configurations:
+- For \(\\alpha=31.6\), branches 3 and 6 were axial-dominated; branches 1, 2, 4 and 5 were bending-dominated.
+- For \(\\alpha=70\), branch 4 was axial-dominated; branches 1, 2, 3, 5 and 6 were bending-dominated.
+
+The branch character remained strongly separated through the tested maximum speed 5. At that speed, axial-dominated branches retained at least 95.96% axial mass participation for \(\\alpha=31.6\) and 99.16% for \(\\alpha=70\); bending-dominated branches retained at least 99.87% and 99.98% bending participation, respectively. The minimum branch continuation MAC across the six configurations was at least 0.999973.
+
+### Observation-subset results
+
+At the maximum tested speed ratio 5, median FIM diagnostics across the six configurations were:
+
+| Coupled frequency subset | Formal numerical rank | Median identifiable-subspace condition | Median smallest/largest singular-value ratio |
+|---|---:|---:|---:|
+| All six modes | 3 | 5.37 | 0.186 |
+| Bending-dominated at rest | 3 | 2,154 | 0.000669 |
+| Axial-dominated at rest | 3 | 15,563 | 0.0000643 |
+
+All subsets are formally full rank under the floating-point rank tolerance, but the bending-only and axial-only problems are severely ill-conditioned. Formal rank 3 must not be mistaken for practically robust identifiability.
+
+The median scaled-coordinate standard-deviation proxy for the alpha coordinate at maximum speed 5 was approximately 0.0455 using all six modes, 43.97 using bending-dominated modes only, and 13.79 using axial-dominated modes only. These are inverse-FIM local linear proxies in the declared standardized coordinates, not posterior standard deviations, priors, or physical parameter uncertainty. The two subsets each lose substantial information and become highly correlated; the full mode set combines complementary sensitivities and is much better conditioned.
+
+For the all-six-mode subset, median condition improves from approximately 333 at maximum speed 0.5 to 5.37 at maximum speed 5. Bending-only also improves with speed (median condition approximately 587,014 to 2,154), while axial-only remains very poorly conditioned (approximately 38,114 to 15,563). These are local frequency-only results under the selected relative-noise scenario \(10^{-3}\) and parameter scales \((0.01,0.01,0.01\\alpha)\), not measured noise or a real-machine speed recommendation.
+
+### Interpretation and limitations
+
+The current result supports a practical conclusion within this reconstructed model: neither the bending-dominated subset nor the axial-dominated subset alone provides a well-conditioned three-parameter frequency-only inverse problem. Their information is complementary. In particular, bending-only observations leave the \(\\alpha\) coordinate extremely weak, while axial-only observations also produce near-collinearity and weak scale/hub information. A combined set of modal frequencies is much better conditioned.
+
+This is not proof that a physical bending sensor can isolate these modal frequencies. The branch labels use zero-speed modal mass participation and numerical continuation; they do not model sensor placement, transfer functions, mode-shape measurement, excitation, damping, or practical peak-picking. The diagnostic holds dimensionless speed fixed and uses a single local finite-difference step per geometry parameter. The selected small steps are consistent with the earlier full-set step-size study, but subset-specific step-size convergence remains a follow-up robustness check. The model remains illustrative and simulation-only; root compliance and experimental validation are absent.
+
+The next priority is to test whether the apparent complementarity persists under explicit measurement operators: first add mode-shape observation sensitivities at candidate beam locations, then compare frequency-only, mode-shape-only and combined observations. Do not yet start Bayesian sampling or claim a sensor layout.
