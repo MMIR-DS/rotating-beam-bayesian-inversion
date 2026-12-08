@@ -303,10 +303,12 @@ def main():
                         f = frequencies[frequency_rows]
                         jf = frequency_jacobian[frequency_rows]
                         jfw = jf / (args.frequency_noise * f[:, None])
-                        for observation_name, blocks in (
-                            ("frequency_only", [jfw]),
+                        observation_blocks = [
                             ("frequency_plus_shape", [jfw, jsw]),
-                        ):
+                        ]
+                        if shape_name == next(iter(feature_baselines)):
+                            observation_blocks.insert(0, ("frequency_only", [jfw]))
+                        for observation_name, blocks in observation_blocks:
                             metric = _metrics(np.vstack(blocks), scales)
                             std = metric["standard_deviation_proxy"]
                             corr = metric["correlation_matrix"]
@@ -315,7 +317,10 @@ def main():
                                 "hub_radius_ratio": hub_ratio,
                                 "maximum_speed_ratio": float(maximum_speed),
                                 "frequency_subset": frequency_name,
-                                "shape_subset": shape_name,
+                                "shape_subset": (
+                                    "not_used" if observation_name == "frequency_only"
+                                    else shape_name
+                                ),
                                 "observation_type": observation_name,
                                 "n_frequency_observations": int(len(frequency_rows)),
                                 "n_shape_real_imag_observations": int(len(shape_rows)) if observation_name == "frequency_plus_shape" else 0,
@@ -328,8 +333,14 @@ def main():
                                 "std_proxy_alpha": float(std[2]) if std is not None else None,
                                 "corr_logomega_alpha": float(corr[0, 2]) if corr is not None else None,
                                 "corr_hub_alpha": float(corr[1, 2]) if corr is not None else None,
-                                "hub_step_sensitivity_rel": step_sensitivity[shape_name]["hub"],
-                                "alpha_step_sensitivity_rel": step_sensitivity[shape_name]["alpha"],
+                                "hub_step_sensitivity_rel": (
+                                    None if observation_name == "frequency_only"
+                                    else step_sensitivity[shape_name]["hub"]
+                                ),
+                                "alpha_step_sensitivity_rel": (
+                                    None if observation_name == "frequency_only"
+                                    else step_sensitivity[shape_name]["alpha"]
+                                ),
                                 "minimum_selected_continuation_mac": float(np.min(baseline_tracks["transition_mac"][1:])),
                             })
 
