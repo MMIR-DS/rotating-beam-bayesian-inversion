@@ -430,6 +430,8 @@ def compliant_root_fixed_physical_jacobians(
     finite_difference_steps=None,
     relative_frequency_noise=1e-3,
     absolute_damping_ratio_noise=1e-3,
+    absolute_shape_noise=1e-3,
+    sensor_positions=(0.25, 0.5, 0.75, 0.9),
 ):
     """Compute fixed-physical-speed frequency and damping Jacobians/FIM scenarios.
 
@@ -449,6 +451,7 @@ def compliant_root_fixed_physical_jacobians(
     baseline_observations, baseline_details = _evaluate_parameter_set(
         base, physical_speeds, order, n_modes, tracking_step,
         baseline_tracks=None, minimum_mac=minimum_mac,
+        sensor_positions=sensor_positions,
     )
     baseline_observations["physical_speeds"] = physical_speeds
 
@@ -484,6 +487,12 @@ def compliant_root_fixed_physical_jacobians(
         "out_of_plane_damping_sorted",
         "combined_damping_sorted",
         "combined_frequency_damping_sorted",
+        "coupled_shape",
+        "out_of_plane_shape",
+        "combined_shape",
+        "combined_frequency_shape",
+        "combined_damping_shape",
+        "combined_frequency_damping_shape",
     )
     jacobians = {name: np.empty((baseline_observations[name].size, 7)) for name in observation_names}
     diagnostics = {
@@ -492,6 +501,7 @@ def compliant_root_fixed_physical_jacobians(
         "baseline_dimensionless_speeds": speeds_bar.tolist(),
         "root_stiffness_ratios": root.tolist(),
         "root_relaxation_time_seconds": relaxation_time,
+        "sensor_positions": list(sensor_positions),
         "minimum_baseline_transition_mac": min(
             float(np.min(v["tracks"]["transition_mac"][1:]))
             for v in baseline_details["tracks"].values()
@@ -512,10 +522,12 @@ def compliant_root_fixed_physical_jacobians(
         plus_obs, plus_details = _evaluate_parameter_set(
             plus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
+            sensor_positions=sensor_positions,
         )
         minus_obs, minus_details = _evaluate_parameter_set(
             minus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
+            sensor_positions=sensor_positions,
         )
         diagnostics["minimum_parameter_match_mac"] = min(
             diagnostics["minimum_parameter_match_mac"],
