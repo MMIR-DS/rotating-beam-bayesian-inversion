@@ -109,10 +109,63 @@ def structured_perturbation_probe(
     return rows
 
 
+def fem_generalized_spectrum(system, n_modes):
+    """Solve the FEM QEP as a generalized pencil without explicitly forming M^-1."""
+    M, G, K = system.assemble()
+    M, G, K = system.apply_bc(M, G, K)
+    n = M.shape[0]
+    zero = np.zeros((n, n))
+    eye = np.eye(n)
+    A = np.block([[zero, eye], [-K, -G]])
+    B = np.block([[eye, zero], [zero, M]])
+    values, vectors = eig(A, B, right=True)
+    scaled_real = np.abs(values.real) / np.maximum(1.0, np.abs(values))
+    scaled_imag = np.abs(values.imag) / np.maximum(1.0, np.abs(values))
+    positive = np.flatnonzero(np.isfinite(values) & (values.imag > 1e-7))
+    positive = positive[np.argsort(values[positive].imag)]
+    if len(positive) < n_modes:
+        raise ValueError("Insufficient positive-frequency FEM eigenvalues")
+    residuals = []
+    for idx in positive[:n_modes]:
+        lam = values[idx]
+        q = vectors[:n, idx]
+        residual = (lam**2 * M + lam * G + K) @ q
+        scale = (
+            np.linalg.norm(M, 2) * abs(lam)**2
+            + np.linalg.norm(G, 2) * abs(lam)
+            + np.linalg.norm(K, 2)
+        ) * np.linalg.norm(q)
+        residuals.append(
+            np.linalg.norm(residual) / max(scale, np.finfo(float).tiny)
+        )
+    pair_error = max(
+        np.min(np.abs(values - np.conjugate(lam))) / max(1.0, abs(lam))
+        for lam in values
+    )
+    if np.max(scaled_real) > 1e-8:
+        raise ValueError(
+            "Generalized FEM pencil contains materially nonzero real parts: "
+            f"{np.max(scaled_real):.3e}"
+        )
+    if np.any(scaled_imag <= 1e-8):
+        raise ValueError("Generalized FEM pencil contains non-oscillatory eigenvalues")
+    if max(residuals) > 1e-8 or pair_error > 1e-8:
+        raise ValueError(
+            "Generalized FEM QEP residual or conjugate-pair check failed: "
+            f"residual={max(residuals):.3e}, pair={pair_error:.3e}"
+        )
+    return {
+        "frequencies": np.sort(values[positive[:n_modes]].imag).tolist(),
+        "max_scaled_real_part": float(np.max(scaled_real)),
+        "max_selected_qep_residual": float(max(residuals)),
+        "max_conjugate_pair_error": float(pair_error),
+    }
+
+
 def fem_spectral_crosscheck(
     speeds, orders, meshes, basis_families, parameters, n_modes=3
 ):
-    """Compare spectral frequencies with independently assembled Hermite FEM."""
+    """Compare spectral frequencies with generalized-pencil Hermite FEM."""
     rows = []
     fem_cache = {}
     for omega in speeds:
@@ -123,13 +176,24 @@ def fem_spectral_crosscheck(
                 rho=parameters.rho, L=parameters.L,
             )
             try:
-                fem_cache[(float(omega), int(ne))] = system.frequencies(n_modes)
-            except Exception as exc:  # diagnostic must retain rejected cases
-                fem_cache[(float(omega), int(ne))] = {"error": str(exc)}
+                generalized = fem_generalized_spectrum(system, n_modes)
+            except Exception as exc:
+                generalized = {"error": str(exc)}
+            try:
+                state_space = system.frequencies(n_modes).tolist()
+            except Exception as exc:
+                state_space = {"error": str(exc)}
+            fem_cache[(float(omega), int(ne))] = {
+                "generalized": generalized,
+                "state_space": state_space,
+            }
 
+    ordered_meshes = sorted(meshes)
+    finest_mesh = ordered_meshes[-1]
+    previous_mesh = ordered_meshes[-2]
     for omega in speeds:
-        finest = fem_cache[(float(omega), int(max(meshes)))]
-        previous = fem_cache[(float(omega), int(sorted(meshes)[-2]))]
+        finest = fem_cache[(float(omega), int(finest_mesh))]["generalized"]
+        previous = fem_cache[(float(omega), int(previous_mesh))]["generalized"]
         for family in basis_families:
             for order in orders:
                 for mass_normalize in (False, True):
@@ -138,7 +202,8 @@ def fem_spectral_crosscheck(
                         "basis_family": family,
                         "spectral_order": int(order),
                         "mass_normalize": bool(mass_normalize),
-                        "fem_finest_elements": int(max(meshes)),
+                        "fem_finest_elements": int(finest_mesh),
+                        "fem_solver": "generalized QEP pencil",
                     }
                     try:
                         model = SpectralGalerkinRotatingBeam(
@@ -151,27 +216,46 @@ def fem_spectral_crosscheck(
                         spectral = np.sort(values.imag)
                         row["status"] = "compared"
                         row["spectral_mode3_rad_s"] = float(spectral[2])
-                        if isinstance(finest, dict):
+                        if isinstance(finest, dict) and "error" in finest:
                             row["fem_status"] = "finest_mesh_rejected"
                             row["fem_error"] = finest["error"]
                         else:
                             row["fem_status"] = "available"
-                            row["fem_mode3_rad_s"] = float(finest[2])
+                            fem_freq = finest["frequencies"]
+                            row["fem_mode3_rad_s"] = float(fem_freq[2])
                             row["relative_error_vs_finest_fem"] = float(
-                                abs(spectral[2] - finest[2]) / abs(finest[2])
+                                abs(spectral[2] - fem_freq[2]) / abs(fem_freq[2])
                             )
-                        if isinstance(previous, dict) or isinstance(finest, dict):
+                            row["fem_qep_residual"] = finest["max_selected_qep_residual"]
+                            row["fem_scaled_real_part"] = finest["max_scaled_real_part"]
+                        if (
+                            isinstance(previous, dict) and "error" in previous
+                        ) or (
+                            isinstance(finest, dict) and "error" in finest
+                        ):
                             row["fem_mesh_change"] = None
                         else:
+                            prev_freq = previous["frequencies"][2]
+                            fine_freq = finest["frequencies"][2]
                             row["fem_mesh_change"] = float(
-                                abs(finest[2] - previous[2]) / abs(finest[2])
+                                abs(fine_freq - prev_freq) / abs(fine_freq)
+                            )
+                        state_space = fem_cache[(float(omega), int(finest_mesh))]["state_space"]
+                        row["fem_state_space_status"] = (
+                            "rejected" if isinstance(state_space, dict) else "accepted"
+                        )
+                        if isinstance(state_space, dict):
+                            row["fem_state_space_error"] = state_space["error"]
+                        else:
+                            row["fem_state_space_relative_difference"] = float(
+                                abs(state_space[2] - finest["frequencies"][2])
+                                / abs(finest["frequencies"][2])
                             )
                     except Exception as exc:
                         row["status"] = "spectral_rejected"
                         row["failure_reason"] = str(exc)
                     rows.append(row)
     return rows, fem_cache
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -236,7 +320,7 @@ def main():
         "crosscheck_rows": crosscheck_rows,
         "fem_mesh_frequency_data": {
             f"{omega:g}_{ne}": (
-                value if isinstance(value, dict) else value.tolist()
+                value
             )
             for (omega, ne), value in fem_cache.items()
         },
@@ -250,7 +334,8 @@ def main():
         "perturbation_cases": len(perturbation_rows),
         "crosscheck_cases": len(crosscheck_rows),
         "spectral_rejections": sum(r["status"] != "compared" for r in crosscheck_rows),
-        "fem_rejections": sum(isinstance(v, dict) for v in fem_cache.values()),
+        "fem_generalized_rejections": sum("error" in v["generalized"] for v in fem_cache.values()),
+        "fem_state_space_rejections": sum(isinstance(v["state_space"], dict) for v in fem_cache.values()),
         "max_observed_perturbation_shift": max(
             r["relative_observed_shift"] for r in perturbation_rows
         ),
