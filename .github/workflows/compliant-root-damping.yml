@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI checks finite-difference step convergence for compliant-root nuisance and shape Jacobians.
+# CI checks finite-difference convergence and idealized sensor-position sensitivity.
 
 on:
   push:
@@ -38,6 +38,9 @@ jobs:
       - name: Run fixed-physical-speed nuisance FIM pilot
         if: matrix.python-version == '3.12'
         run: python analysis/run_compliant_root_nuisance_fim.py --output results/compliant_root_nuisance_fim
+      - name: Run compliant-root sensor-position sensitivity sweep
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_sensor_position_sweep.py --output results/compliant_root_sensor_sweep
       - name: Upload numerical outputs
         if: always()
         uses: actions/upload-artifact@v4
