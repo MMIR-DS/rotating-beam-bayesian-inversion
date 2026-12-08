@@ -157,3 +157,36 @@ def test_coupled_stiff_root_limit_recovers_clamped_reference():
         omega=0.0, order=10, parameters=parameters
     ).coupled_dimensionless_frequencies(n_modes=6)
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-7)
+
+
+def test_compliant_root_mode_shape_evaluation_preserves_columns_and_phase():
+    model = _model(root_relaxation_time=1e-3)
+    coupled = model.eigenpairs(n_modes=4)
+    out_plane = model.out_of_plane_eigenpairs(n_modes=4)
+    positions = np.array([0.0, 0.25, 0.5, 0.75, 1.0])
+    coupled_shapes = model.evaluate_coupled_mode_shapes(positions, coupled["modes"])
+    out_shapes = model.evaluate_out_of_plane_mode_shapes(positions, out_plane["modes"])
+    assert coupled_shapes.shape == (5, 2, 4)
+    assert out_shapes.shape == (5, 4)
+    assert np.all(np.isfinite(coupled_shapes))
+    assert np.all(np.isfinite(out_shapes))
+    phase = np.exp(0.37j)
+    np.testing.assert_allclose(
+        model.evaluate_coupled_mode_shapes(positions, coupled["modes"] * phase),
+        coupled_shapes * phase,
+        rtol=1e-12, atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        model.evaluate_out_of_plane_mode_shapes(positions, out_plane["modes"] * phase),
+        out_shapes * phase,
+        rtol=1e-12, atol=1e-12,
+    )
+
+
+def test_compliant_root_shape_evaluation_rejects_out_of_span_positions():
+    model = _model()
+    modes = model.eigenpairs(n_modes=2)["modes"]
+    with pytest.raises(ValueError):
+        model.evaluate_coupled_mode_shapes([-0.01, 0.5], modes)
+    with pytest.raises(ValueError):
+        model.evaluate_out_of_plane_mode_shapes([0.5, 1.01], modes[model.order_u:, :])
