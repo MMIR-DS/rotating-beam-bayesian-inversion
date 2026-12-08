@@ -3,7 +3,9 @@
 This is a separate model-form extension. The recovered clamped, undamped
 reference model is not modified. The coupled axial/in-plane and separate out-of-plane subsystems are both
 implemented. The same transverse/rotational support stiffnesses are assumed
-for both bending planes (isotropic root support).
+for both bending planes (isotropic root support). For a clamped-reference
+order p, the unconstrained basis uses p+1 axial and p+2 bending polynomials;
+a rigid-root penalty then spans the same finite-dimensional subspaces.
 
 Root springs are represented by boundary energy terms. A common Kelvin-Voigt
 support relaxation time multiplies the root-spring stiffness matrix to form
@@ -60,7 +62,7 @@ class DimensionlessCompliantRootBeam:
         stiffness. Its contribution to the globally bending-scaled QEP is
         alpha**2 * root_axial_ratio.
     root_transverse_ratio : k_v L**3/(E I)
-        Dimensionless in-plane transverse root translation stiffness.
+        Dimensionless transverse root translation stiffness, shared by both bending planes.
     root_rotation_ratio : k_theta L/(E I)
         Dimensionless root rotation stiffness, shared by both bending planes.
     root_relaxation_time : c_i/k_i [s]
@@ -240,7 +242,8 @@ class DimensionlessCompliantRootBeam:
         if positive.size < n_modes:
             raise RuntimeError("out-of-plane damped QEP returned too few modes")
         roots = values[positive]
-        scaled_growth = roots.real / np.maximum(1.0, np.abs(roots))
+        finite_values = values[np.isfinite(values)]
+        scaled_growth = finite_values.real / np.maximum(1.0, np.abs(finite_values))
         if float(np.max(scaled_growth)) > stability_tolerance:
             raise RuntimeError("out-of-plane QEP has an unstable growing mode")
         modes = vectors[:matrices["M"].shape[0], positive].copy()
@@ -285,7 +288,8 @@ class DimensionlessCompliantRootBeam:
         if positive.size < n_modes:
             raise RuntimeError("damped QEP returned too few positive-frequency modes")
         roots = values[positive]
-        scaled_growth = roots.real / np.maximum(1.0, np.abs(roots))
+        finite_values = values[np.isfinite(values)]
+        scaled_growth = finite_values.real / np.maximum(1.0, np.abs(finite_values))
         if float(np.max(scaled_growth)) > stability_tolerance:
             raise RuntimeError("compliant-root QEP has an unstable growing mode")
         modes = vectors[:matrices["M"].shape[0], positive].copy()
