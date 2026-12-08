@@ -595,6 +595,12 @@ def compliant_root_fixed_physical_jacobians(
                     absolute_damping_ratio_noise,
                 ),
             ))
+        elif name == "combined_frequency_damping_shape":
+            sigma = np.concatenate((
+                relative_frequency_noise * baseline_observations["combined_frequency"],
+                np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
+                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+            ))
         elif name == "combined_frequency_shape":
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
