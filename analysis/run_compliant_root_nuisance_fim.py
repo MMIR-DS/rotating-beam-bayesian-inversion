@@ -61,7 +61,9 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         "noise_scenarios": {
             "relative_damped_frequency_noise": 1e-3,
             "absolute_modal_damping_ratio_noise": 1e-3,
+            "absolute_normalized_shape_noise": 1e-3,
         },
+        "sensor_positions_x_over_L": [0.25, 0.5, 0.75, 0.9],
         "fim_summaries": summaries,
         "diagnostics": result["diagnostics"],
     }
