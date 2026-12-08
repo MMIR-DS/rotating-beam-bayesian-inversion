@@ -4,6 +4,7 @@ from reference.compliant_root_inverse import (
     _align_candidate_tracks,
     compliant_root_fixed_physical_jacobians,
     unpack_parameters,
+    _tracking_grid,
 )
 
 
@@ -66,3 +67,11 @@ def test_compliant_root_fixed_physical_frequency_and_damping_jacobians():
     assert result["fim_metrics"]["combined_frequency_damping"]["rank"] <= 7
     assert result["diagnostics"]["minimum_parameter_match_mac"] >= 0.5
     assert result["diagnostics"]["minimum_perturbed_transition_mac"] >= 0.5
+
+
+def test_fixed_physical_tracking_grid_deduplicates_floating_point_targets():
+    targets = np.array([0.0, 0.5, 1.0, 2.0, 3.0]) / np.exp(1e-4)
+    grid = _tracking_grid(targets, 0.05)
+    for target in targets:
+        assert np.count_nonzero(np.isclose(grid, target, rtol=0.0, atol=1e-10)) == 1
+    assert np.all(np.diff(grid) > 1e-10)
