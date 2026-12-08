@@ -431,9 +431,9 @@ Implementation: `reference/fixed_physical_measurements.py`, `analysis/run_fixed_
 
 ## Pre-Bayesian nuisance model — compliant root and support damping
 
-A separate dimensionless forward model adds finite root compliance and Kelvin–Voigt support damping to the coupled axial/in-plane Euler–Bernoulli subsystem. The original clamped, undamped reference model remains unchanged.
+A separate dimensionless forward model adds finite root compliance and Kelvin–Voigt support damping to the coupled axial/in-plane subsystem and the separate out-of-plane bending subsystem. The original clamped, undamped reference model remains unchanged. The transverse and rotational root stiffnesses are shared across both bending planes (an isotropic-support assumption).
 
-Dimensionless root spring ratios are \(\kappa_u=k_uL/(EA)\), \(\kappa_v=k_vL^3/(EI)\), and \(\kappa_\theta=k_\theta L/(EI)\). Unconstrained Legendre trial functions allow nonzero axial/transverse root displacement and bending slope. A common physical support relaxation time \(t_r=c_i/k_i\) (seconds) gives \(\bar C_{root}=\omega_b t_r\bar K_{root}\). This is an intentionally compact nuisance model: support damping only, one shared relaxation time, and no distributed material damping or out-of-plane extension.
+Dimensionless root spring ratios are \(\kappa_u=k_uL/(EA)\), \(\kappa_v=k_vL^3/(EI)\), and \(\kappa_\theta=k_\theta L/(EI)\). Unconstrained Legendre trial functions allow nonzero axial/transverse root displacement and bending slope. For a clamped-reference polynomial order p, the free-root model uses p+1 axial basis functions and p+2 bending basis functions; after imposing the rigid-root limit, these span the same finite-dimensional polynomial subspaces as the clamped reference. A common physical support relaxation time \(t_r=c_i/k_i\) (seconds) gives \(\bar C_{root}=\omega_b t_r\bar K_{root}\). This is an intentionally compact nuisance model: support damping only, one shared relaxation time, and no distributed material damping or out-of-plane extension.
 
 ### Numerical verification
 
@@ -450,8 +450,8 @@ The diagnostic covered six illustrative configurations (\(\alpha=31.6,70\), \(\b
 
 The perfect-clamp assumption can materially bias frequencies when dimensionless support stiffness is not large. This is precisely why root stiffness should be tested as a nuisance parameter rather than silently fixed. However, the current result is only a forward-model verification. It does not show that the support parameters are identifiable from the available frequency/shape observations, nor that the tested stiffness or relaxation-time scenarios describe a real beam fixture.
 
-The model is limited to the coupled axial/in-plane subsystem and a common Kelvin–Voigt root relaxation time. It omits distributed material damping, independent support loss factors, support mass/inertia, out-of-plane modes, sensor transfer functions, experimental calibration and branch-aware shape comparison. The first diagnostic compares frequency-ordered spectra and does not resolve modal identity through possible crossings.
+The model covers the coupled axial/in-plane and separate out-of-plane subsystems, with a common Kelvin–Voigt root relaxation time and isotropic transverse/rotational support stiffness. It omits distributed material damping, independent support loss factors, support mass/inertia, sensor transfer functions, experimental calibration and branch-aware shape comparison. The first diagnostic compares frequency-ordered spectra and does not resolve modal identity through possible crossings.
 
 Next: add branch-aware compliant-root mode tracking, extend the support model to out-of-plane bending, and quantify local FIM confounding between \((\log\omega_b,\bar a,\alpha)\) and the root stiffness/relaxation-time nuisance parameters. Only then decide whether a richer damping model or Bayesian inversion is warranted. No Bayesian sampling has started.
 
-Implementation: reference/compliant_root_rotating_beam.py, analysis/run_compliant_root_damping_checks.py, tests/test_compliant_root_rotating_beam.py, and .github/workflows/compliant-root-damping.yml. Draft PR #4 remains open and unmerged.
+Implementation: reference/compliant_root_rotating_beam.py, analysis/run_compliant_root_damping_checks.py, tests/test_compliant_root_rotating_beam.py, and .github/workflows/compliant-root-damping.yml. Latest validated model commit: cfdc5e3b90ff61099a5f1912da557858b9a50b72. CI run 48102412682 passed all three Python versions; artifact ID 16187655170. Draft PR #4 remains open and unmerged.
