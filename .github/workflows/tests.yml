@@ -87,6 +87,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
 
+      - name: Run coarse-mesh mass-whitened parameter-bias study
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_coarse_mesh_parameter_bias.py --output results/coarse_mesh_parameter_bias
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
