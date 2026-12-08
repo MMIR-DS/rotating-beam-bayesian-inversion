@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legval, legder
 from scipy.linalg import eig, eigh
+from scipy.special import eval_jacobi
 
 
 @dataclass(frozen=True)
@@ -54,18 +55,70 @@ def _legendre_basis(order, xi, length, power):
     return values, first, second
 
 
+def _jacobi_basis(order, xi, length, power):
+    """Evaluate s**power * P_j^(0,2*power)(xi) and x derivatives.
+
+    The Jacobi weight (1+xi)**(2*power) makes the mass inner product
+    orthogonal within each field, while spanning the same polynomial trial
+    space as s**power times Legendre polynomials of degrees 0..order-1.
+    """
+    s = 0.5 * (xi + 1.0)
+    beta = 2 * power
+    values = np.empty((len(xi), order))
+    first = np.empty_like(values)
+    second = np.empty_like(values)
+    for j in range(order):
+        p0 = eval_jacobi(j, 0.0, beta, xi)
+        p1 = (
+            0.5 * (j + beta + 1.0)
+            * eval_jacobi(j - 1, 1.0, beta + 1.0, xi)
+            if j >= 1 else np.zeros_like(xi)
+        )
+        p2 = (
+            0.25 * (j + beta + 1.0) * (j + beta + 2.0)
+            * eval_jacobi(j - 2, 2.0, beta + 2.0, xi)
+            if j >= 2 else np.zeros_like(xi)
+        )
+        values[:, j] = s**power * p0
+        first[:, j] = (
+            power * s**(power - 1) * p0 + 2.0 * s**power * p1
+        ) / length
+        leading_second = (
+            power * (power - 1) * s**(power - 2) * p0
+            if power >= 2 else np.zeros_like(xi)
+        )
+        second[:, j] = (
+            leading_second
+            + 4.0 * power * s**(power - 1) * p1
+            + 4.0 * s**power * p2
+        ) / length**2
+    return values, first, second
+
+
+def _evaluate_basis(family, order, xi, length, power):
+    if family == "legendre":
+        return _legendre_basis(order, xi, length, power)
+    if family == "jacobi":
+        return _jacobi_basis(order, xi, length, power)
+    raise ValueError(f"Unknown spectral basis family: {family}")
+
+
 def _integrate(left, right, weights):
     return left.T @ (weights[:, None] * right)
 
 
 class SpectralGalerkinRotatingBeam:
-    """Global Legendre spectral-Galerkin discretization of both subsystems."""
+    """Global Legendre/Jacobi spectral-Galerkin discretization of both subsystems."""
 
     def __init__(self, omega: float, order: int = 16,
                  parameters: BeamParameters | None = None,
-                 quadrature_order: int | None = None):
+                 quadrature_order: int | None = None,
+                 basis_family: str = "legendre"):
         self.omega = float(omega)
         self.order = int(order)
+        self.basis_family = str(basis_family).lower()
+        if self.basis_family not in {"legendre", "jacobi"}:
+            raise ValueError("basis_family must be legendre or jacobi")
         self.p = parameters or BeamParameters()
         self.p.validate()
         if self.omega < 0:
@@ -81,11 +134,11 @@ class SpectralGalerkinRotatingBeam:
             self.p.hub_radius * (self.p.L - self.x)
             + 0.5 * (self.p.L**2 - self.x**2)
         )
-        self.u, self.u_x, self.u_xx = _legendre_basis(
-            self.order, xi, self.p.L, power=1
+        self.u, self.u_x, self.u_xx = _evaluate_basis(
+            self.basis_family, self.order, xi, self.p.L, power=1
         )
-        self.b, self.b_x, self.b_xx = _legendre_basis(
-            self.order, xi, self.p.L, power=2
+        self.b, self.b_x, self.b_xx = _evaluate_basis(
+            self.basis_family, self.order, xi, self.p.L, power=2
         )
 
     def _basis_at(self, x, power):
@@ -93,7 +146,9 @@ class SpectralGalerkinRotatingBeam:
         if x.ndim != 1 or np.any(x < 0.0) or np.any(x > self.p.L):
             raise ValueError("Evaluation coordinates must be a 1-D array in [0,L].")
         xi = 2.0 * x / self.p.L - 1.0
-        return _legendre_basis(self.order, xi, self.p.L, power)[0]
+        return _evaluate_basis(
+            self.basis_family, self.order, xi, self.p.L, power
+        )[0]
 
     def coupled_matrices(self):
         """Return M,C,K from the recovered axial/in-plane weak form."""
