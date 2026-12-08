@@ -35,6 +35,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_model_form_comparison.py` — Euler–Bernoulli/Timoshenko out-of-plane comparison under explicitly illustrative assumptions.
 - `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families, with optional Cholesky mass-normalized coordinates and explicit recording of rejected solves.
 - `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, quadrature sensitivity, existing eigenvalue-gate diagnostics, and norm-dependent generalized left/right eigenvalue condition estimates.
+- `analysis/run_forward_uncertainty_checks.py` — structured perturbations of the physical QEP matrices and mode-3 cross-checks against h-refined Hermite FEM.
 
 ## Current verification evidence
 
@@ -69,6 +70,7 @@ python analysis/run_model_form_comparison.py
 python analysis/run_spectral_refinement.py --output results/spectral_refinement
 python analysis/run_spectral_refinement.py --mass-normalize --output results/spectral_refinement_mass_normalized
 python analysis/run_spectral_conditioning.py --output results/spectral_conditioning
+python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 ```
 
 The p-refinement and conditioning scripts compare Legendre and Jacobi bases by default. The default hub radius is zero for the mode-sweep and p-refinement scripts unless explicitly supplied. Replace it with a sourced physical value before interpreting results as representative of a particular rotor.
