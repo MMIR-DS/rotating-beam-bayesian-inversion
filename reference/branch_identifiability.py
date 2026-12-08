@@ -13,11 +13,11 @@ import numpy as np
 from scipy.linalg import eig
 from scipy.optimize import linear_sum_assignment
 
-from reference.dimensionless_rotating_beam import DimensionlessRotatingBeam
 from reference.identifiability import (
     DimensionlessParameterization,
     frequency_observations,
 )
+from reference.spectral_galerkin_reference import SpectralGalerkinRotatingBeam
 from reference.mode_tracking import (
     align_mode_phase,
     modal_assurance_matrix,
@@ -28,39 +28,23 @@ def _coupled_eigenpairs(theta, omega_bar, order, n_modes, basis_family):
     parameters = DimensionlessParameterization.from_vector(theta)
     parameters.validate()
     beam = parameters.beam_parameters()
-    model = DimensionlessRotatingBeam(
+    model = SpectralGalerkinRotatingBeam(
         omega=float(omega_bar * parameters.omega_b),
         order=order,
         parameters=beam,
         basis_family=basis_family,
     )
-    mass, damping, stiffness = model.coupled_matrices()
-    left, right = model._state_pencil(mass, damping, stiffness)
-    values, vectors = eig(left, right, right=True)
-    positive = np.flatnonzero(
-        np.isfinite(values) & (values.imag > 1e-10)
+    roots, modes = model.coupled_eigenpairs(
+        n_modes=n_modes, mass_normalize=True
     )
-    positive = positive[np.argsort(values[positive].imag)]
-    if positive.size < n_modes:
-        raise ValueError(
-            f"Only {positive.size} positive-frequency modes at Omega_bar={omega_bar}"
-        )
-    selected = positive[:n_modes]
-    roots = values[selected]
+    mass, _, _ = model.coupled_matrices()
+    order_indices = np.argsort(roots.imag)
+    roots = roots[order_indices]
+    modes = modes[:, order_indices]
     scaled_real = np.abs(roots.real) / np.maximum(1.0, np.abs(roots))
     maximum_real = float(np.max(scaled_real))
-    if maximum_real > 2e-7:
-        raise ValueError(
-            "Coupled QEP real-part gate failed at "
-            f"Omega_bar={omega_bar}: {maximum_real:.3e}"
-        )
-    modes = vectors[:mass.shape[0], selected]
-    modal_mass = np.real(np.einsum("ij,ij->j", modes.conj(), mass @ modes))
-    if np.any(~np.isfinite(modal_mass)) or np.any(modal_mass <= 0):
-        raise ValueError("Nonpositive or non-finite modal mass")
-    modes = modes / np.sqrt(modal_mass)[None, :]
-    frequencies = parameters.omega_b * roots.imag
-    return frequencies.astype(float), modes, mass, maximum_real
+    frequencies = roots.imag.astype(float)
+    return frequencies, modes, mass, maximum_real
 
 
 def track_coupled_branches(
