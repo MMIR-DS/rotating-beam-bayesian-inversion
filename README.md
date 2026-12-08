@@ -9,7 +9,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 1 — Recover reported mathematical formulation | Complete |
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
-| Stage 3E — Independent discretization and model-form assessment | In progress; nondimensional and quadrature verification added |
+| Stage 3E — Independent discretization and model-form assessment | In progress; dimensionless and Southwell checks added |
 | Stage 4 — Multi-speed parameter identifiability | Not started |
 | Stage 5 — Bayesian inverse identification | Deferred |
 | Stage 6 — Research synthesis and publication | Not started |
@@ -30,6 +30,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `reference/rotating_beam_reference.py` — independent Hermite FEM reconstruction of both recovered subsystems.
 - `reference/spectral_galerkin_reference.py` — independent Legendre/Jacobi spectral-Galerkin discretizations assembled from the weak forms.
 - `reference/dimensionless_rotating_beam.py` — dimensionless spectral formulation using reference frequency sqrt(EI/(rho*A*L^4)), coordinate x/L and time scaled by that frequency.
+- `reference/southwell.py` — low-speed Southwell coefficient extraction with mass-weighted MAC mode tracking and controlled coupled/uncoupled model variants.
 - `reference/timoshenko_spectral_reference.py` — simplified out-of-plane Timoshenko model-form probe; not a complete rotating coupled Timoshenko rotor model.
 - `reference/mode_tracking.py` — complex MAC, global assignment, phase alignment and common-grid mode interpolation.
 - `analysis/run_mode_sweep.py` — operating-speed tracking diagnostics and h-refinement comparisons.
@@ -37,6 +38,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families.
 - `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, eigenvalue sensitivity and quadrature-frequency sensitivity diagnostics.
 - `analysis/run_dimensionless_quadrature_checks.py` — matrix-level comparison of p+3 and higher Gauss rules, plus a scaled dimensional/dimensionless matrix equivalence check.
+- `analysis/run_southwell_checks.py` — multi-speed Southwell coefficient fits for flapwise, uncoupled chordwise, coupled chordwise and a controlled no-softening variant.
 - `analysis/run_forward_uncertainty_checks.py` — structured perturbations of physical QEP matrices and FEM mesh/solver cross-checks.
 
 ## Dimensionless formulation
@@ -59,7 +61,17 @@ $$
 
 The implementation assembles the dimensionless weak-form matrices directly; it does not merely rescale the final dimensional eigenvalues. The dimensional solver remains available as an independent algebraic cross-check.
 
-For polynomial trial spaces of order p, the largest matrix integrand degree is 2p+2 (from centrifugal geometric stiffness). A Gauss–Legendre rule with p+3 points is therefore sufficient for exact polynomial integration in exact arithmetic. The diagnostic compares those matrices directly with a rule using 2p+6 points. Matrix differences are reported separately from the frequency differences produced by the two eigenvalue formulations. The latter can expose eigenvalue sensitivity even when the assembled matrices are algebraically equivalent.
+For polynomial trial spaces of order p, the largest matrix integrand degree is 2p+2 (from centrifugal geometric stiffness). A Gauss–Legendre rule with p+3 points is therefore sufficient for exact polynomial integration in exact arithmetic. The diagnostic compares those matrices directly with a rule using 2p+6 points. Matrix differences are reported separately from the frequency differences produced by the two eigenvalue formulations.
+
+## Southwell benchmark
+
+The Southwell relation is fitted in dimensionless variables:
+
+$$
+\bar\omega^2=\bar\omega_0^2+S\bar\Omega^2.
+$$
+
+The workflow uses low-speed sweeps and mass-weighted MAC tracking. It reports four distinct cases: out-of-plane flapwise, in-plane bending with gyroscopic coupling suppressed, the recovered coupled in-plane formulation with the -Omega²M term, and a controlled variant without that term. The coefficients are configuration- and branch-specific. The classical uniform-cantilever flapwise coefficient is approximately 1.193; the uncoupled in-plane estimate with the -Omega²M contribution is approximately 0.193. Coupled coefficients must be compared with literature under matching hub-radius, slenderness and coupling assumptions.
 
 ## Current verification evidence
 
@@ -68,10 +80,9 @@ For polynomial trial spaces of order p, the largest matrix integrand degree is 2
 - Baseline speed sweep: 51 speeds from 0 to 500 rad/s, first eight modes, illustrative a=0.
 - The out-of-plane spectral subsystem settles strongly after order 16 in the tested cases. Coupled mode 3 remains more sensitive to basis, order and solver coordinates.
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
-- Quadrature doubling previously changed some high-order coupled eigenfrequencies. Those results were eigenvalue comparisons only; the new diagnostic separately checks the assembled matrices to determine whether integration itself is responsible.
-- A 64-element Hermite FEM comparison showed close agreement between two eigenvalue formulations; some 128-element cases remain rejected by existing quality gates.
-- The dimensionless implementation and scaled matrix-equivalence tests are newly added. The first CI run exposed coupled mode-3 frequency differences between dimensionless and dimensional eigenvalue solves (up to roughly 7e-6 relative in the tested cases), while matrix-level quadrature checks passed. The frequency discrepancy is retained as a solver-sensitivity diagnostic, not hidden by loosening tolerances.
-- The new verification workflow is being rerun after replacing the overstrict eigenfrequency equality assertion with direct matrix-equivalence tests.
+- GitHub Actions run 93 passed on Python 3.10, 3.11 and 3.12 with 90 tests per version. The matrix-level quadrature and scaled dimensional/dimensionless matrix checks passed; the maximum quadrature matrix difference was approximately 3.2e-13. [Run 93](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48003467221).
+- The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
+- The Southwell benchmark workflow and its regression tests have just been added; their CI results are pending.
 
 ## Important interpretation limits
 
@@ -95,6 +106,7 @@ python analysis/run_spectral_refinement.py --output results/spectral_refinement
 python analysis/run_spectral_refinement.py --mass-normalize --output results/spectral_refinement_mass_normalized
 python analysis/run_spectral_conditioning.py --output results/spectral_conditioning
 python analysis/run_dimensionless_quadrature_checks.py --output results/dimensionless_quadrature
+python analysis/run_southwell_checks.py --output results/southwell
 python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 ```
 
