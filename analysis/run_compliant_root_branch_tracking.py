@@ -89,6 +89,22 @@ def run_configuration(alpha, hub_ratio, order, n_modes, speeds):
             minimum_mac = float(transition[minimum_location])
             minimum_mac_speed = float(speeds[minimum_location[0] + 1])
             minimum_mac_branch = int(minimum_location[1])
+            minimum_row = minimum_location[0] + 1
+            neighborhood = []
+            for row_index in range(max(1, minimum_row - 1), min(len(speeds), minimum_row + 2)):
+                branch_frequency = float(result["frequencies"][row_index, minimum_mac_branch])
+                nearest_gap = float(np.min(np.abs(
+                    np.delete(result["frequencies"][row_index], minimum_mac_branch)
+                    - branch_frequency
+                )))
+                neighborhood.append({
+                    "speed": float(speeds[row_index]),
+                    "transition_mac_for_branch": float(result["transition_mac"][row_index, minimum_mac_branch]),
+                    "assignment_margin_for_branch": float(result["transition_assignment_margin"][row_index, minimum_mac_branch]),
+                    "branch_frequency": branch_frequency,
+                    "nearest_branch_frequency_gap": nearest_gap,
+                    "raw_frequency_order_index": int(raw[row_index, minimum_mac_branch]),
+                })
             order_switch_rows = [
                 int(i) for i in range(1, len(speeds))
                 if not np.array_equal(raw[i], identity)
@@ -99,6 +115,7 @@ def run_configuration(alpha, hub_ratio, order, n_modes, speeds):
                 "minimum_transition_mac": minimum_mac,
                 "minimum_transition_mac_speed": minimum_mac_speed,
                 "minimum_transition_mac_branch": minimum_mac_branch,
+                "minimum_mac_neighborhood": neighborhood,
                 "passes_mac_0_5_gate": bool(minimum_mac >= 0.5),
                 "number_of_transitions_below_mac_0_5": int(np.sum(transition < 0.5)),
                 "minimum_transition_assignment_margin": float(
