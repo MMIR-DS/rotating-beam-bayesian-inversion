@@ -1,0 +1,391 @@
+"""Fixed-physical-speed nuisance-parameter Jacobians for the compliant-root model.
+
+Parameter coordinates:
+[log(omega_b), hub_ratio, alpha, log(kappa_u), log(kappa_v),
+ log(kappa_theta), log(t_root)].
+
+The support stiffness ratios are dimensionless. t_root is the common physical
+Kelvin-Voigt support relaxation time in seconds. Modal branches are tracked
+with mass-weighted MAC and matched at zero speed under every perturbation.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from reference.compliant_root_rotating_beam import DimensionlessCompliantRootBeam
+from reference.compliant_root_mode_tracking import (
+    match_compliant_root_mode_family,
+    track_compliant_root_coupled_branches,
+    track_compliant_root_out_of_plane_branches,
+)
+from reference.mode_tracking import align_mode_phase
+
+
+PARAMETER_NAMES = (
+    "log_omega_b",
+    "hub_radius_ratio",
+    "alpha",
+    "log_root_axial_ratio",
+    "log_root_transverse_ratio",
+    "log_root_rotation_ratio",
+    "log_root_relaxation_time",
+)
+
+
+def unpack_parameters(psi):
+    values = np.asarray(psi, dtype=float)
+    if values.shape != (7,) or np.any(~np.isfinite(values)):
+        raise ValueError("psi must contain seven finite compliant-root parameters")
+    theta = values[:3].copy()
+    root = np.exp(values[3:])
+    if np.any(~np.isfinite(root)) or np.any(root <= 0):
+        raise ValueError("log root parameters must exponentiate to finite positive values")
+    return theta, root[:3], float(root[3])
+
+
+def _tracking_grid(target_speeds, step):
+    targets = np.asarray(target_speeds, dtype=float)
+    if targets.ndim != 1 or targets.size == 0:
+        raise ValueError("target_speeds must be a nonempty vector")
+    if np.any(~np.isfinite(targets)) or np.any(targets < 0):
+        raise ValueError("target_speeds must be finite and nonnegative")
+    if not np.isfinite(step) or step <= 0:
+        raise ValueError("tracking step must be positive and finite")
+    maximum = float(np.max(targets))
+    count = max(1, int(np.ceil(maximum / step)))
+    dense = np.linspace(0.0, maximum, count + 1)
+    return np.unique(np.concatenate((dense, targets)))
+
+
+def _track_one(psi, physical_speeds, order, n_modes, tracking_step, subsystem, minimum_mac):
+    theta, root, relaxation_time = unpack_parameters(psi)
+    omega_b = float(np.exp(theta[0]))
+    target_speeds = np.asarray(physical_speeds, dtype=float) / omega_b
+    grid = _tracking_grid(target_speeds, tracking_step)
+    tracker = (
+        track_compliant_root_coupled_branches
+        if subsystem == "coupled"
+        else track_compliant_root_out_of_plane_branches
+    )
+    tracks = tracker(
+        theta,
+        grid,
+        order=order,
+        n_modes=n_modes,
+        root_axial_ratio=float(root[0]),
+        root_transverse_ratio=float(root[1]),
+        root_rotation_ratio=float(root[2]),
+        root_relaxation_time=relaxation_time,
+        minimum_mac=minimum_mac,
+    )
+    target_indices = []
+    for speed in target_speeds:
+        found = np.flatnonzero(np.isclose(grid, speed, rtol=0.0, atol=1e-10))
+        if found.size != 1:
+            raise RuntimeError("fixed-physical target speed not found exactly once in tracking grid")
+        target_indices.append(int(found[0]))
+    return tracks, grid, target_speeds, target_indices, omega_b
+
+
+def _align_candidate_tracks(baseline, candidate, minimum_mac):
+    match = match_compliant_root_mode_family(
+        baseline["modes"][0],
+        candidate["modes"][0],
+        baseline["mass_matrix"],
+        minimum_mac=minimum_mac,
+    )
+    mapping = match["assignment"]
+    modes = candidate["modes"][:, :, mapping].copy()
+    for branch in range(modes.shape[2]):
+        aligned = align_mode_phase(
+            baseline["modes"][0, :, branch],
+            modes[0, :, branch],
+            weight=baseline["mass_matrix"],
+        )
+        inner = np.vdot(modes[0, :, branch], baseline["mass_matrix"] @ aligned)
+        phase = 1.0 + 0.0j if abs(inner) == 0 else np.exp(-1j * np.angle(inner))
+        modes[:, :, branch] *= phase
+    aligned = dict(candidate)
+    aligned["modes"] = modes
+    for key in ("frequencies", "damping_ratios", "decay_rates", "raw_frequency_order_indices"):
+        aligned[key] = candidate[key][:, mapping]
+    return aligned, float(np.min(match["scores"])), float(np.min(match["margins"]))
+
+
+def _extract_observations(
+    tracks,
+    target_indices,
+    omega_b,
+    baseline_order_maps=None,
+):
+    if baseline_order_maps is None:
+        order_maps = [
+            np.argsort(tracks["raw_frequency_order_indices"][index])
+            for index in target_indices
+        ]
+    else:
+        order_maps = baseline_order_maps
+    frequencies = np.vstack([
+        tracks["frequencies"][index, order_map] * omega_b
+        for index, order_map in zip(target_indices, order_maps)
+    ]).reshape(-1)
+    damping_ratios = np.vstack([
+        tracks["damping_ratios"][index, order_map]
+        for index, order_map in zip(target_indices, order_maps)
+    ]).reshape(-1)
+    return frequencies, damping_ratios, order_maps
+
+
+def _evaluate_parameter_set(
+    psi,
+    physical_speeds,
+    order,
+    n_modes,
+    tracking_step,
+    baseline_tracks=None,
+    minimum_mac=0.5,
+):
+    theta, _, _ = unpack_parameters(psi)
+    omega_b = float(np.exp(theta[0]))
+    observations = {}
+    diagnostics = {
+        "minimum_parameter_match_mac": 1.0,
+        "minimum_parameter_assignment_margin": float("inf"),
+        "minimum_perturbed_transition_mac": 1.0,
+    }
+    aligned_tracks_by_subsystem = {}
+    target_indices_by_subsystem = {}
+    order_maps_by_subsystem = {}
+
+    for subsystem in ("out_of_plane", "coupled"):
+        tracks, grid, targets, indices, current_omega_b = _track_one(
+            psi, physical_speeds, order, n_modes, tracking_step,
+            subsystem, minimum_mac,
+        )
+        if baseline_tracks is not None:
+            aligned, min_match, min_margin = _align_candidate_tracks(
+                baseline_tracks[subsystem]["tracks"], tracks, minimum_mac
+            )
+            tracks = aligned
+            diagnostics["minimum_parameter_match_mac"] = min(
+                diagnostics["minimum_parameter_match_mac"], min_match
+            )
+            diagnostics["minimum_parameter_assignment_margin"] = min(
+                diagnostics["minimum_parameter_assignment_margin"], min_margin
+            )
+            diagnostics["minimum_perturbed_transition_mac"] = min(
+                diagnostics["minimum_perturbed_transition_mac"],
+                float(np.min(tracks["transition_mac"][1:])),
+            )
+            order_maps = baseline_tracks[subsystem]["order_maps"]
+        else:
+            order_maps = None
+
+        frequency, damping, resolved_order_maps = _extract_observations(
+            tracks, indices, current_omega_b, order_maps
+        )
+        observations[f"{subsystem}_frequency"] = frequency
+        observations[f"{subsystem}_damping"] = damping
+        aligned_tracks_by_subsystem[subsystem] = {
+            "tracks": tracks,
+            "grid": grid,
+            "target_speeds": targets,
+            "target_indices": indices,
+            "order_maps": resolved_order_maps,
+        }
+        target_indices_by_subsystem[subsystem] = indices
+        order_maps_by_subsystem[subsystem] = resolved_order_maps
+
+    observations["combined_frequency"] = np.concatenate((
+        observations["out_of_plane_frequency"],
+        observations["coupled_frequency"],
+    ))
+    observations["combined_damping"] = np.concatenate((
+        observations["out_of_plane_damping"],
+        observations["coupled_damping"],
+    ))
+    observations["combined_frequency_damping"] = np.concatenate((
+        observations["combined_frequency"],
+        observations["combined_damping"],
+    ))
+    return observations, {
+        "tracks": aligned_tracks_by_subsystem,
+        "target_indices": target_indices_by_subsystem,
+        "order_maps": order_maps_by_subsystem,
+        "diagnostics": diagnostics,
+    }
+
+
+def _fim_metrics(observation, jacobian, sigma, parameter_scales):
+    y = np.asarray(observation, dtype=float)
+    J = np.asarray(jacobian, dtype=float)
+    noise = np.asarray(sigma, dtype=float)
+    scales = np.asarray(parameter_scales, dtype=float)
+    if J.shape != (y.size, 7) or noise.shape != y.shape or np.any(noise <= 0):
+        raise ValueError("observation/Jacobian/noise dimensions are inconsistent")
+    standardized_jacobian = (J / noise[:, None]) * scales[None, :]
+    singular_values = np.linalg.svd(standardized_jacobian, compute_uv=False)
+    tolerance = (
+        max(standardized_jacobian.shape) * np.finfo(float).eps * singular_values[0]
+        if singular_values.size and singular_values[0] > 0 else 0.0
+    )
+    rank = int(np.count_nonzero(singular_values > tolerance))
+    positive = singular_values[:rank]
+    log_pdet = float(2.0 * np.sum(np.log(positive))) if rank else float("-inf")
+    condition = float(positive[0] / positive[-1]) if rank else float("inf")
+    fim = standardized_jacobian.T @ standardized_jacobian
+    correlation = None
+    if rank == 7:
+        covariance = np.linalg.inv(fim)
+        sd = np.sqrt(np.diag(covariance))
+        correlation = covariance / np.outer(sd, sd)
+    return {
+        "rank": rank,
+        "singular_values": singular_values.tolist(),
+        "condition_identifiable_subspace": condition,
+        "log_pseudodeterminant": log_pdet,
+        "standardized_fim": fim.tolist(),
+        "correlation_matrix": None if correlation is None else correlation.tolist(),
+    }
+
+
+def compliant_root_fixed_physical_jacobians(
+    psi,
+    baseline_dimensionless_speeds=(0.0, 0.5, 1.0, 2.0, 3.0),
+    order=10,
+    n_modes=8,
+    tracking_step=0.05,
+    minimum_mac=0.5,
+    finite_difference_steps=None,
+    relative_frequency_noise=1e-3,
+    absolute_damping_ratio_noise=1e-3,
+):
+    """Compute fixed-physical-speed frequency and damping Jacobians/FIM scenarios.
+
+    This first nuisance study uses modal frequencies and damping ratios only.
+    Shape observations are deliberately deferred until the frequency/damping
+    branch correspondence and nuisance sensitivities are understood.
+    """
+    base = np.asarray(psi, dtype=float)
+    theta, root, relaxation_time = unpack_parameters(base)
+    speeds_bar = np.asarray(baseline_dimensionless_speeds, dtype=float)
+    if speeds_bar.ndim != 1 or speeds_bar.size == 0 or np.any(~np.isfinite(speeds_bar)):
+        raise ValueError("baseline dimensionless speeds must be a nonempty finite vector")
+    if np.any(speeds_bar < 0) or np.any(np.diff(speeds_bar) < 0):
+        raise ValueError("baseline dimensionless speeds must be sorted and nonnegative")
+    physical_speeds = speeds_bar * np.exp(theta[0])
+
+    baseline_observations, baseline_details = _evaluate_parameter_set(
+        base, physical_speeds, order, n_modes, tracking_step,
+        baseline_tracks=None, minimum_mac=minimum_mac,
+    )
+    baseline_observations["physical_speeds"] = physical_speeds
+
+    if finite_difference_steps is None:
+        steps = np.array([
+            1e-4,
+            1e-4,
+            1e-3 * theta[2],
+            1e-3,
+            1e-3,
+            1e-3,
+            1e-3,
+        ], dtype=float)
+    else:
+        steps = np.asarray(finite_difference_steps, dtype=float)
+        if steps.shape != (7,) or np.any(~np.isfinite(steps)) or np.any(steps <= 0):
+            raise ValueError("finite_difference_steps must contain seven positive finite values")
+        if steps[1] >= theta[1]:
+            raise ValueError("hub-ratio step must remain positive")
+
+    observation_names = (
+        "coupled_frequency",
+        "out_of_plane_frequency",
+        "combined_frequency",
+        "coupled_damping",
+        "out_of_plane_damping",
+        "combined_damping",
+        "combined_frequency_damping",
+    )
+    jacobians = {name: np.empty((baseline_observations[name].size, 7)) for name in observation_names}
+    diagnostics = {
+        "parameter_names": list(PARAMETER_NAMES),
+        "physical_speeds": physical_speeds.tolist(),
+        "baseline_dimensionless_speeds": speeds_bar.tolist(),
+        "root_stiffness_ratios": root.tolist(),
+        "root_relaxation_time_seconds": relaxation_time,
+        "minimum_baseline_transition_mac": min(
+            float(np.min(v["tracks"]["transition_mac"][1:]))
+            for v in baseline_details["tracks"].values()
+        ),
+        "minimum_parameter_match_mac": 1.0,
+        "minimum_parameter_assignment_margin": float("inf"),
+        "minimum_perturbed_transition_mac": 1.0,
+        "finite_difference_steps": steps.tolist(),
+        "parameter_step_diagnostics": [],
+    }
+
+    for parameter_index, step in enumerate(steps):
+        plus, minus = base.copy(), base.copy()
+        plus[parameter_index] += step
+        minus[parameter_index] -= step
+        if parameter_index == 1 and minus[1] <= 0:
+            raise ValueError("hub-ratio perturbation crossed zero")
+        plus_obs, plus_details = _evaluate_parameter_set(
+            plus, physical_speeds, order, n_modes, tracking_step,
+            baseline_tracks=baseline_details, minimum_mac=minimum_mac,
+        )
+        minus_obs, minus_details = _evaluate_parameter_set(
+            minus, physical_speeds, order, n_modes, tracking_step,
+            baseline_tracks=baseline_details, minimum_mac=minimum_mac,
+        )
+        diagnostics["minimum_parameter_match_mac"] = min(
+            diagnostics["minimum_parameter_match_mac"],
+            plus_details["diagnostics"]["minimum_parameter_match_mac"],
+            minus_details["diagnostics"]["minimum_parameter_match_mac"],
+        )
+        diagnostics["minimum_parameter_assignment_margin"] = min(
+            diagnostics["minimum_parameter_assignment_margin"],
+            plus_details["diagnostics"]["minimum_parameter_assignment_margin"],
+            minus_details["diagnostics"]["minimum_parameter_assignment_margin"],
+        )
+        diagnostics["minimum_perturbed_transition_mac"] = min(
+            diagnostics["minimum_perturbed_transition_mac"],
+            plus_details["diagnostics"]["minimum_perturbed_transition_mac"],
+            minus_details["diagnostics"]["minimum_perturbed_transition_mac"],
+        )
+        for name in observation_names:
+            jacobians[name][:, parameter_index] = (
+                plus_obs[name] - minus_obs[name]
+            ) / (2.0 * step)
+        diagnostics["parameter_step_diagnostics"].append({
+            "parameter": PARAMETER_NAMES[parameter_index],
+            "step": float(step),
+            "minimum_plus_parameter_match_mac": plus_details["diagnostics"]["minimum_parameter_match_mac"],
+            "minimum_minus_parameter_match_mac": minus_details["diagnostics"]["minimum_parameter_match_mac"],
+            "minimum_plus_perturbed_transition_mac": plus_details["diagnostics"]["minimum_perturbed_transition_mac"],
+            "minimum_minus_perturbed_transition_mac": minus_details["diagnostics"]["minimum_perturbed_transition_mac"],
+        })
+
+    scales = np.array([0.01, 0.01, 0.01 * theta[2], 0.1, 0.1, 0.1, 0.1])
+    metrics = {}
+    for name in observation_names:
+        observation = baseline_observations[name]
+        if name.endswith("_frequency"):
+            sigma = relative_frequency_noise * observation
+        elif name.endswith("_damping"):
+            sigma = np.full(observation.size, absolute_damping_ratio_noise)
+        else:
+            sigma = np.concatenate((
+                relative_frequency_noise * baseline_observations["combined_frequency"],
+                np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
+            ))
+        metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+
+    return {
+        "baseline_observations": baseline_observations,
+        "jacobians": jacobians,
+        "parameter_scales": scales,
+        "fim_metrics": metrics,
+        "diagnostics": diagnostics,
+    }
