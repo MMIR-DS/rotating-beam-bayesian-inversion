@@ -71,6 +71,9 @@ jobs:
       - name: Calibrate dimensionless FEM QEP eigenvalue sensitivity
         run: python analysis/run_dimensionless_fem_qep_perturbations.py --output results/dimensionless_fem_qep_perturbations
 
+      - name: Compare mass-whitened FEM QEP formulation
+        run: python analysis/run_mass_whitened_fem_qep_comparison.py --output results/mass_whitened_fem_qep
+
       - name: Compare mass-whitened and generalized-QEP formulations
         run: python analysis/run_mass_whitened_fem_qep_comparison.py --output results/mass_whitened_fem_qep
 
