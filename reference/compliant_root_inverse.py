@@ -135,7 +135,22 @@ def _extract_observations(
         tracks["damping_ratios"][index, order_map]
         for index, order_map in zip(target_indices, order_maps)
     ]).reshape(-1)
-    return frequencies, damping_ratios, order_maps
+    sorted_order_maps = [
+        np.argsort(tracks["frequencies"][index])
+        for index in target_indices
+    ]
+    sorted_frequencies = np.vstack([
+        tracks["frequencies"][index, order_map] * omega_b
+        for index, order_map in zip(target_indices, sorted_order_maps)
+    ]).reshape(-1)
+    sorted_damping_ratios = np.vstack([
+        tracks["damping_ratios"][index, order_map]
+        for index, order_map in zip(target_indices, sorted_order_maps)
+    ]).reshape(-1)
+    return (
+        frequencies, damping_ratios, order_maps,
+        sorted_frequencies, sorted_damping_ratios,
+    )
 
 
 def _evaluate_parameter_set(
@@ -183,11 +198,16 @@ def _evaluate_parameter_set(
         else:
             order_maps = None
 
-        frequency, damping, resolved_order_maps = _extract_observations(
+        (
+            frequency, damping, resolved_order_maps,
+            frequency_sorted, damping_sorted,
+        ) = _extract_observations(
             tracks, indices, current_omega_b, order_maps
         )
         observations[f"{subsystem}_frequency"] = frequency
         observations[f"{subsystem}_damping"] = damping
+        observations[f"{subsystem}_frequency_sorted"] = frequency_sorted
+        observations[f"{subsystem}_damping_sorted"] = damping_sorted
         aligned_tracks_by_subsystem[subsystem] = {
             "tracks": tracks,
             "grid": grid,
@@ -209,6 +229,18 @@ def _evaluate_parameter_set(
     observations["combined_frequency_damping"] = np.concatenate((
         observations["combined_frequency"],
         observations["combined_damping"],
+    ))
+    observations["combined_frequency_sorted"] = np.concatenate((
+        observations["out_of_plane_frequency_sorted"],
+        observations["coupled_frequency_sorted"],
+    ))
+    observations["combined_damping_sorted"] = np.concatenate((
+        observations["out_of_plane_damping_sorted"],
+        observations["coupled_damping_sorted"],
+    ))
+    observations["combined_frequency_damping_sorted"] = np.concatenate((
+        observations["combined_frequency_sorted"],
+        observations["combined_damping_sorted"],
     ))
     return observations, {
         "tracks": aligned_tracks_by_subsystem,
@@ -313,6 +345,13 @@ def compliant_root_fixed_physical_jacobians(
         "out_of_plane_damping",
         "combined_damping",
         "combined_frequency_damping",
+        "coupled_frequency_sorted",
+        "out_of_plane_frequency_sorted",
+        "combined_frequency_sorted",
+        "coupled_damping_sorted",
+        "out_of_plane_damping_sorted",
+        "combined_damping_sorted",
+        "combined_frequency_damping_sorted",
     )
     jacobians = {name: np.empty((baseline_observations[name].size, 7)) for name in observation_names}
     diagnostics = {
@@ -387,14 +426,18 @@ def compliant_root_fixed_physical_jacobians(
     metrics = {}
     for name in observation_names:
         observation = baseline_observations[name]
-        if name == "combined_frequency_damping":
+        if name in ("combined_frequency_damping", "combined_frequency_damping_sorted"):
+            suffix = "_sorted" if name.endswith("_sorted") else ""
             sigma = np.concatenate((
-                relative_frequency_noise * baseline_observations["combined_frequency"],
-                np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
+                relative_frequency_noise * baseline_observations[f"combined_frequency{suffix}"],
+                np.full(
+                    baseline_observations[f"combined_damping{suffix}"].size,
+                    absolute_damping_ratio_noise,
+                ),
             ))
-        elif name.endswith("_frequency"):
+        elif name.endswith("_frequency") or name.endswith("_frequency_sorted"):
             sigma = relative_frequency_noise * observation
-        elif name.endswith("_damping"):
+        elif name.endswith("_damping") or name.endswith("_damping_sorted"):
             sigma = np.full(observation.size, absolute_damping_ratio_noise)
         else:
             raise ValueError(f"unhandled observation set: {name}")
@@ -408,6 +451,27 @@ def compliant_root_fixed_physical_jacobians(
     diagnostics["combined_fim_stack_relative_error"] = float(
         np.linalg.norm(combined_fim - separate_fim_sum)
         / max(np.linalg.norm(separate_fim_sum), 1e-30)
+    )
+    sorted_fim_sum = (
+        np.asarray(metrics["combined_frequency_sorted"]["standardized_fim"])
+        + np.asarray(metrics["combined_damping_sorted"]["standardized_fim"])
+    )
+    sorted_combined_fim = np.asarray(
+        metrics["combined_frequency_damping_sorted"]["standardized_fim"]
+    )
+    diagnostics["sorted_combined_fim_stack_relative_error"] = float(
+        np.linalg.norm(sorted_combined_fim - sorted_fim_sum)
+        / max(np.linalg.norm(sorted_fim_sum), 1e-30)
+    )
+    diagnostics["branch_vs_sorted_frequency_jacobian_relative_difference"] = float(
+        np.linalg.norm(
+            jacobians["combined_frequency"] - jacobians["combined_frequency_sorted"]
+        ) / max(np.linalg.norm(jacobians["combined_frequency"]), 1e-30)
+    )
+    diagnostics["branch_vs_sorted_damping_jacobian_relative_difference"] = float(
+        np.linalg.norm(
+            jacobians["combined_damping"] - jacobians["combined_damping_sorted"]
+        ) / max(np.linalg.norm(jacobians["combined_damping"]), 1e-30)
     )
 
     return {
