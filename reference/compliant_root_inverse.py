@@ -433,11 +433,12 @@ def compliant_root_fixed_physical_jacobians(
     absolute_shape_noise=1e-3,
     sensor_positions=(0.25, 0.5, 0.75, 0.9),
 ):
-    """Compute fixed-physical-speed frequency and damping Jacobians/FIM scenarios.
+    """Compute fixed-physical-speed frequency, damping and shape Jacobians/FIM scenarios.
 
-    This first nuisance study uses modal frequencies and damping ratios only.
-    Shape observations are deliberately deferred until the frequency/damping
-    branch correspondence and nuisance sensitivities are understood.
+    Frequency and damping features are reported in both branch-tracked and
+    frequency-sorted order. Complex mode-shape features are branch-tracked,
+    spatially L2-normalized point displacements with phase aligned at zero speed.
+    All noise levels are assumed scenarios, not calibrated measurement errors.
     """
     base = np.asarray(psi, dtype=float)
     theta, root, relaxation_time = unpack_parameters(base)
@@ -587,10 +588,28 @@ def compliant_root_fixed_physical_jacobians(
                     absolute_damping_ratio_noise,
                 ),
             ))
+        elif name == "combined_frequency_shape":
+            sigma = np.concatenate((
+                relative_frequency_noise * baseline_observations["combined_frequency"],
+                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+            ))
+        elif name == "combined_damping_shape":
+            sigma = np.concatenate((
+                np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
+                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+            ))
+        elif name == "combined_frequency_damping_shape":
+            sigma = np.concatenate((
+                relative_frequency_noise * baseline_observations["combined_frequency"],
+                np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
+                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+            ))
         elif name.endswith("_frequency") or name.endswith("_frequency_sorted"):
             sigma = relative_frequency_noise * observation
         elif name.endswith("_damping") or name.endswith("_damping_sorted"):
             sigma = np.full(observation.size, absolute_damping_ratio_noise)
+        elif name.endswith("_shape"):
+            sigma = np.full(observation.size, absolute_shape_noise)
         else:
             raise ValueError(f"unhandled observation set: {name}")
         metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
@@ -615,6 +634,25 @@ def compliant_root_fixed_physical_jacobians(
         np.linalg.norm(sorted_combined_fim - sorted_fim_sum)
         / max(np.linalg.norm(sorted_fim_sum), 1e-30)
     )
+    shape_fim = np.asarray(metrics["combined_shape"]["standardized_fim"])
+    frequency_shape_fim = np.asarray(metrics["combined_frequency_shape"]["standardized_fim"])
+    diagnostics["frequency_shape_fim_stack_relative_error"] = float(
+        np.linalg.norm(
+            frequency_shape_fim
+            - np.asarray(metrics["combined_frequency"]["standardized_fim"])
+            - shape_fim
+        ) / max(np.linalg.norm(frequency_shape_fim), 1e-30)
+    )
+    all_three_fim = np.asarray(metrics["combined_frequency_damping_shape"]["standardized_fim"])
+    expected_all_three = (
+        np.asarray(metrics["combined_frequency"]["standardized_fim"])
+        + np.asarray(metrics["combined_damping"]["standardized_fim"])
+        + shape_fim
+    )
+    diagnostics["frequency_damping_shape_fim_stack_relative_error"] = float(
+        np.linalg.norm(all_three_fim - expected_all_three)
+        / max(np.linalg.norm(expected_all_three), 1e-30)
+    )
     diagnostics["branch_vs_sorted_frequency_jacobian_relative_difference"] = float(
         np.linalg.norm(
             jacobians["combined_frequency"] - jacobians["combined_frequency_sorted"]
@@ -625,6 +663,7 @@ def compliant_root_fixed_physical_jacobians(
             jacobians["combined_damping"] - jacobians["combined_damping_sorted"]
         ) / max(np.linalg.norm(jacobians["combined_damping"]), 1e-30)
     )
+    diagnostics["absolute_shape_noise_scenario"] = float(absolute_shape_noise)
 
     return {
         "baseline_observations": baseline_observations,
