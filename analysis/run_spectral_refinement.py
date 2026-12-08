@@ -39,15 +39,15 @@ def displacement_mac(reference, candidate):
     )
 
 
-def subsystem_data(kind, omega, order, n_modes, parameters, grid, basis_family):
+def subsystem_data(kind, omega, order, n_modes, parameters, grid, basis_family, mass_normalize):
     model = SpectralGalerkinRotatingBeam(
         omega=float(omega), order=int(order), parameters=parameters,
         basis_family=basis_family,
     )
     if kind == "coupled":
-        values, _ = model.coupled_eigenpairs(n_modes)
+        values, _ = model.coupled_eigenpairs(n_modes, mass_normalize=mass_normalize)
         frequencies = np.sort(values.imag)
-        shapes = model.coupled_mode_shapes(grid, n_modes)
+        shapes = model.coupled_mode_shapes(\n            grid, n_modes, mass_normalize=mass_normalize\n        )
         # Keep both physical displacement components [u, v]; no derivatives.
         shape_matrix = shapes.reshape(len(grid) * 2, n_modes)
     elif kind == "out_of_plane":
@@ -59,7 +59,7 @@ def subsystem_data(kind, omega, order, n_modes, parameters, grid, basis_family):
     return np.asarray(frequencies), shape_matrix
 
 
-def compare_orders(kind, omega, orders, n_modes, parameters, grid, basis_family):
+def compare_orders(kind, omega, orders, n_modes, parameters, grid, basis_family, mass_normalize):
     """Compare valid orders and explicitly record rejected numerical solves."""
     rows = []
     previous = None
@@ -120,7 +120,7 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def run_study(orders, speeds, n_modes, parameters, grid, basis_families):
+def run_study(orders, speeds, n_modes, parameters, grid, basis_families, mass_normalize):
     rows = []
     for family in basis_families:
         for kind in ("coupled", "out_of_plane"):
@@ -220,7 +220,7 @@ def main():
     write_csv(args.output / "spectral_p_refinement.csv", rows)
     metadata = {
         "model": "recovered report Euler-Bernoulli weak forms",
-        "basis_families": args.basis_families,
+        "basis_families": args.basis_families,\n        "mass_normalize": args.mass_normalize,
         "orders": args.orders,
         "speeds_rad_s": args.speeds,
         "n_modes": args.n_modes,
