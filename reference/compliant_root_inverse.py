@@ -421,6 +421,14 @@ def compliant_root_fixed_physical_jacobians(
         jacobians["combined_frequency_damping"] - stacked_frequency_damping
     ) / max(np.linalg.norm(stacked_frequency_damping), 1e-30)
     diagnostics["combined_jacobian_stack_relative_error"] = float(combined_stack_error)
+    sorted_stacked_jacobian = np.vstack((
+        jacobians["combined_frequency_sorted"],
+        jacobians["combined_damping_sorted"],
+    ))
+    sorted_stack_error = np.linalg.norm(
+        jacobians["combined_frequency_damping_sorted"] - sorted_stacked_jacobian
+    ) / max(np.linalg.norm(sorted_stacked_jacobian), 1e-30)
+    diagnostics["sorted_combined_jacobian_stack_relative_error"] = float(sorted_stack_error)
 
     scales = np.array([0.01, 0.01, 0.01 * theta[2], 0.1, 0.1, 0.1, 0.1])
     metrics = {}
