@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI enforces mixed-noise FIM additivity for combined frequency and damping observations.
+# CI compares branch-tracked and frequency-sorted observations with FIM additivity checks.
 
 on:
   push:
