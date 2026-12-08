@@ -57,3 +57,11 @@ def test_out_of_plane_spectral_and_fem_displacement_shapes_match_on_common_grid(
 
     result = assign_modes(spectral_matrix, fem_matrix)
     assert np.all(result["scores"] > 0.98)
+def test_evaluate_supplied_coupled_coefficients_preserves_mode_columns():
+    model = SpectralGalerkinRotatingBeam(omega=100.0, order=12)
+    target = np.linspace(0.0, 1.0, 31)
+    _, coefficients = model.coupled_eigenpairs(n_modes=4, mass_normalize=True)
+    expected = model.coupled_mode_shapes(target, n_modes=4, mass_normalize=True)
+    actual = model.evaluate_coupled_mode_coefficients(target, coefficients)
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=1e-12)

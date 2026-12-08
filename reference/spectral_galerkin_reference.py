@@ -241,6 +241,22 @@ class SpectralGalerkinRotatingBeam:
         u = basis_u @ coefficients[:n, :]
         v = basis_v @ coefficients[n:, :]
         return np.stack((u, v), axis=1)
+    def evaluate_coupled_mode_coefficients(self, x, coefficients):
+        """Evaluate supplied coupled [u,v] modal coefficient columns at x.
+
+        Coefficients must use the same spectral basis and parameter realization
+        as this model instance. This preserves column order and complex phase,
+        so branch-tracked modes can be evaluated without re-solving/re-sorting.
+        """
+        values = np.asarray(coefficients, dtype=complex)
+        if values.ndim != 2 or values.shape[0] != 2 * self.order:
+            raise ValueError("coefficients must have shape (2*order, n_modes)")
+        basis_u = self._basis_at(x, power=1)
+        basis_v = self._basis_at(x, power=2)
+        n = self.order
+        u = basis_u @ values[:n, :]
+        v = basis_v @ values[n:, :]
+        return np.stack((u, v), axis=1)
 
     def out_of_plane_eigenpairs(self, n_modes=8):
         M, K = self.out_of_plane_matrices()

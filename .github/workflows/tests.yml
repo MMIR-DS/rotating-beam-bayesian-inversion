@@ -38,6 +38,12 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Run Stage 4A Jacobian structural checks
+        run: python analysis/run_identifiability_jacobian_checks.py --output results/identifiability_jacobians
+
+      - name: Run Stage 4A equal-count speed-design FIM study
+        run: python analysis/run_speed_design.py --output results/speed_design
+
       - name: Run model-form comparison
         run: python analysis/run_model_form_comparison.py
 
@@ -76,6 +82,26 @@ jobs:
 
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
+
+      - name: Estimate Stage 4A FEM mesh-induced parameter bias
+        if: matrix.python-version == '3.12' && github.head_ref != 'stage4b-branch-aware-jacobians'
+        run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
+
+      - name: Run Stage 4B branch-aware Jacobian and step-size study
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_branch_aware_jacobians.py --output results/branch_aware_jacobians
+
+      - name: Run Stage 4B near-veering branch-identity stress test
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_branch_veering_stress.py --output results/branch_veering_stress
+
+      - name: Run Stage 4B coupled-mode subset identifiability
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_coupled_mode_subset_identifiability.py --output results/coupled_mode_subsets
+
+      - name: Run point mode-shape measurement identifiability
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_mode_shape_measurement_identifiability.py --output results/mode_shape_measurements
 
       - name: Upload numerical diagnostic outputs
         if: always()
