@@ -95,3 +95,45 @@ def test_physical_root_relaxation_time_scales_dimensionless_damping_with_omega_b
     np.testing.assert_allclose(
         scaled["C_root"], base["C_root"] * np.exp(0.2), rtol=2e-12, atol=1e-12
     )
+
+
+def test_out_of_plane_root_matrices_and_damping_are_well_formed():
+    model = _model(root_relaxation_time=1e-3)
+    matrices = model.out_of_plane_matrices()
+    M, Croot, Kroot = matrices["M"], matrices["C_root"], matrices["K_root"]
+    assert M.shape == (10, 10)
+    np.testing.assert_allclose(M, M.T, rtol=0.0, atol=1e-13)
+    np.testing.assert_allclose(Kroot, Kroot.T, rtol=0.0, atol=1e-13)
+    np.testing.assert_allclose(
+        Croot, model.parameters.omega_b * 1e-3 * Kroot,
+        rtol=1e-13, atol=1e-13,
+    )
+    root_scale = max(1.0, float(np.max(np.abs(eigvalsh(Kroot)))))
+    assert np.min(eigvalsh(Kroot)) >= -1e-12 * root_scale
+
+
+def test_out_of_plane_stiff_root_limit_recovers_clamped_reference():
+    from reference.dimensionless_rotating_beam import DimensionlessRotatingBeam
+    from reference.identifiability import DimensionlessParameterization
+
+    theta = np.array([0.0, 0.1, 31.6])
+    parameters = DimensionlessParameterization.from_vector(theta).beam_parameters()
+    model = DimensionlessCompliantRootBeam(
+        theta, omega_bar=0.0, order=10,
+        root_axial_ratio=1e7,
+        root_transverse_ratio=1e7,
+        root_rotation_ratio=1e7,
+        root_relaxation_time=0.0,
+    )
+    actual = model.out_of_plane_eigenpairs(n_modes=4)["frequencies"]
+    expected = DimensionlessRotatingBeam(
+        omega=0.0, order=10, parameters=parameters
+    ).out_of_plane_dimensionless_frequencies(n_modes=4)
+    np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-7)
+
+
+def test_out_of_plane_kelvin_voigt_support_damping_produces_decay():
+    result = _model(root_relaxation_time=1e-3).out_of_plane_eigenpairs(n_modes=6)
+    assert np.all(result["decay_rates"] > 0.0)
+    assert np.all(result["damping_ratios"] > 0.0)
+    assert np.all(result["damping_ratios"] < 1.0)
