@@ -10,7 +10,6 @@ they can be compared directly with the Stage 4A Jacobian.
 from __future__ import annotations
 
 import numpy as np
-from scipy.linalg import eig
 from scipy.optimize import linear_sum_assignment
 
 from reference.identifiability import (
