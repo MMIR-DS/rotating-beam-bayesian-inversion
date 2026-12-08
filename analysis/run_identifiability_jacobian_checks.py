@@ -4,11 +4,15 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 
-from reference.identifiability import finite_difference_jacobian, fisher_information
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from reference.identifiability import finite_difference_jacobian, fisher_information  # noqa: E402
 
 
 def main():
