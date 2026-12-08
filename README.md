@@ -385,3 +385,45 @@ The small change when all six frequencies are already observed is expected: thos
 Bending-channel shape finite-difference sensitivity was small across the tested steps (maximum relative changes about \\(2.9\\times10^{-4}\\) for the hub-ratio derivative and \\(8.1\\times10^{-5}\\) for alpha). Axial-channel shape derivatives were less stable for the tested hub step choices (maximum relative change about 1.07), so those derivatives should not be treated as step-converged. This is a reason to prioritize bending-channel and fixed-physical-speed robustness checks, not to discard the axial channel outright.
 
 Important limitations: the point observations are idealized normalized displacement values, not calibrated sensor outputs. No sensor transfer function, spatial averaging, sensor noise covariance, damping, root compliance, excitation/observability, or experimental data is included. The four locations were evaluated together; no sensor-location optimization was performed. At fixed dimensionless speed, shape-only data cannot identify the frequency scale. The next controlled extension is to recompute shape sensitivities at fixed physical rotation speeds, where changing \\(\\omega_b\\) changes \\(\\bar\\Omega=\\Omega/\\omega_b\\). Bayesian sampling remains deferred.
+
+
+## Stage 4B — fixed-physical-speed mode-shape identifiability
+
+The fixed-physical-speed extension was validated in [CI run 48095751702](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48095751702). The complete pytest matrix passed on Python 3.10, 3.11 and 3.12; the numerical diagnostic ran on Python 3.12. Its artifact (ID 16184725040) was inspected.
+
+Unlike the run-185 fixed-dimensionless-speed comparator, this study holds each baseline physical rotation speed \(\Omega_j\) fixed under parameter perturbations and recomputes \(\bar\Omega_j(\theta)=\Omega_j/\omega_b(\theta)\). It uses the dimensionless coupled QEP for branch tracking, preserving dimensionless modal coefficient vectors and the MAC mass metric while converting frequencies to physical rad/s. This avoids the scale-conditioning problem found in the first dimensional-QEP implementation.
+
+The diagnostic covers six illustrative configurations (\(\alpha=31.6,70\), \(\bar a=0.05,0.1,0.25\)), six coupled branches, five equal-count speed designs with maxima 0.5, 1, 2, 3 and 5, and four candidate point locations \(x/L=0.25,0.5,0.75,0.9\). Baseline \(\omega_b=1\) is an illustrative numerical realization, so physical speeds are configuration-specific scenarios, not a recommended machine envelope. Branch components are selected from the zero-speed axial/bending mass participation classification. The parameter scales are \((0.01,0.01,0.01\alpha)\); frequency relative-noise and normalized-shape absolute-noise scenarios are both \(10^{-3}\), with independent whitening.
+
+### Numerical verification
+
+- Minimum selected branch-continuation/correspondence MAC across the six configurations: 0.9999732.
+- The independent log-\(\omega_b\) shape-derivative cross-check relative discrepancy ranged from approximately \(6.1\times10^{-5}\) to \(1.389\times10^{-3}\) (maximum 0.139%).
+- Across the tested finite-difference steps, maximum relative derivative changes were approximately 0.164% for the log-frequency shape derivative, 0.304% for the hub-ratio shape derivative, and 0.0454% for the alpha shape derivative. The frequency-derivative step changes were smaller (maximum approximately 0.0139% for hub ratio).
+- The regression test verifies that changing \(\omega_b\) scales physical frequencies while leaving dimensionless modal shapes invariant at fixed dimensionless speed.
+
+These checks support numerical consistency for the tested parameter and speed ranges; they do not prove global derivative convergence or robustness at untested modal interactions.
+
+### Local FIM results
+
+Median identifiable-subspace condition numbers across the six configurations:
+
+| Maximum baseline dimensionless speed | Frequency only | Shape only | Frequency + shape |
+|---:|---:|---:|---:|
+| 0.5 | 333.26 | 7.56 | 332.22 |
+| 1 | 84.87 | 7.69 | 84.60 |
+| 2 | 22.75 | 7.75 | 22.67 |
+| 3 | 11.08 | 7.83 | 11.05 |
+| 5 | 4.94 | 8.11 | 4.92 |
+
+All three observation strategies were formally rank 3 in all tested configurations and speed designs. At maximum speed 5, the median condition numbers were 4.94 (frequency-only), 8.11 (shape-only), and 4.92 (combined). The combined condition changes little because the frequency-only Jacobian is already well-conditioned at the upper tested speeds under the declared scales and noise assumptions. Shape-only observations now carry local information about \(\log\omega_b\): at fixed physical speed, changing \(\omega_b\) changes the dimensionless operating speed and therefore the normalized mode shape. This contrasts with the fixed-dimensionless-speed result in run 185, where shape-only rank was 2 because normalized shapes were invariant to the frequency scale.
+
+This is a conditional local identifiability result, not a posterior uncertainty statement. Formal rank does not establish practical identifiability under real sensors, and the relative-frequency and absolute normalized-shape noise assumptions are not yet calibrated or necessarily comparable. The results are sensitive to the observation normalization, selected parameter scales, branch classification and likelihood covariance.
+
+### Scope and next work
+
+The operators remain idealized normalized point-displacement observations, not calibrated sensors. Four positions were evaluated together; no sensor optimization, spatial averaging, transfer function, excitation/observability analysis, correlated measurement covariance, damping, root compliance or experimental data is included. The model remains the reconstructed Euler–Bernoulli axial/in-plane subsystem.
+
+Next, introduce defensible nuisance/model-form terms for root compliance and damping and define how they enter the modal observation likelihood. Before Bayesian sampling, test whether the three structural parameters remain identifiable when these nuisance effects are included, and distinguish parameter uncertainty from discretization and model-form discrepancy. Bayesian inversion remains deferred.
+
+Implementation: `reference/fixed_physical_measurements.py`, `analysis/run_fixed_physical_mode_shape_identifiability.py`, `tests/test_fixed_physical_measurements.py`, and `.github/workflows/fixed-physical-mode-shapes.yml`. Latest validated code commit: `499ae8fcbab4793ea0c8e49fc7bb13bc4d05d9e4`. Draft PR #3 remains open and unmerged.
