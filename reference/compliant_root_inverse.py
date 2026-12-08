@@ -11,6 +11,7 @@ with mass-weighted MAC and matched at zero speed under every perturbation.
 from __future__ import annotations
 
 import numpy as np
+from scipy.integrate import trapezoid
 
 from reference.compliant_root_rotating_beam import DimensionlessCompliantRootBeam
 from reference.compliant_root_mode_tracking import (
@@ -151,6 +152,95 @@ def _extract_observations(
         frequencies, damping_ratios, order_maps,
         sorted_frequencies, sorted_damping_ratios,
     )
+
+
+
+
+def _classify_coupled_shape_components(tracks, order, axial_threshold=0.8, bending_threshold=0.2):
+    """Classify zero-speed coupled branches by axial/bending mass participation."""
+    nu, nv = order + 1, order + 2
+    mass = tracks["mass_matrix"]
+    modes = tracks["modes"][0]
+    Mu = mass[:nu, :nu]
+    Mv = mass[nu:, nu:]
+    labels = []
+    fractions = []
+    for branch in range(modes.shape[1]):
+        u = modes[:nu, branch]
+        v = modes[nu:, branch]
+        axial_energy = float(np.real(np.vdot(u, Mu @ u)))
+        bending_energy = float(np.real(np.vdot(v, Mv @ v)))
+        total = axial_energy + bending_energy
+        fraction = axial_energy / total if total > 0 else 0.5
+        fractions.append(fraction)
+        if fraction >= axial_threshold:
+            labels.append(0)  # axial displacement channel
+        elif fraction <= bending_threshold:
+            labels.append(1)  # in-plane bending channel
+        else:
+            labels.append(-1)  # mixed at rest: omit from this simple channel model
+    return np.asarray(labels, dtype=int), np.asarray(fractions, dtype=float)
+
+
+def _normalized_shape_features(
+    psi,
+    tracks,
+    target_indices,
+    order,
+    sensor_positions,
+    subsystem,
+    component_labels=None,
+):
+    """Return real/imag point-shape features normalized by spatial L2 norm."""
+    theta, root, relaxation_time = unpack_parameters(psi)
+    sensors = np.asarray(sensor_positions, dtype=float)
+    if sensors.ndim != 1 or sensors.size == 0 or np.any(~np.isfinite(sensors)):
+        raise ValueError("sensor_positions must be a nonempty finite vector")
+    if np.any(sensors < 0.0) or np.any(sensors > 1.0):
+        raise ValueError("sensor positions must lie in [0,1]")
+    dense_grid = np.linspace(0.0, 1.0, 401)
+    complex_values = []
+
+    for target_index in target_indices:
+        speed = float(tracks["speeds"][target_index])
+        model = DimensionlessCompliantRootBeam(
+            theta,
+            omega_bar=speed,
+            order=order,
+            root_axial_ratio=float(root[0]),
+            root_transverse_ratio=float(root[1]),
+            root_rotation_ratio=float(root[2]),
+            root_relaxation_time=relaxation_time,
+        )
+        modes = tracks["modes"][target_index]
+        if subsystem == "coupled":
+            dense = model.evaluate_coupled_mode_shapes(dense_grid, modes)
+            point = model.evaluate_coupled_mode_shapes(sensors, modes)
+            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
+            normalized = np.divide(
+                point,
+                norms[None, :, :],
+                out=np.zeros_like(point),
+                where=norms[None, :, :] > 1e-14,
+            )
+            for branch, component in enumerate(component_labels):
+                if component >= 0:
+                    complex_values.extend(normalized[:, component, branch].tolist())
+        else:
+            dense = model.evaluate_out_of_plane_mode_shapes(dense_grid, modes)
+            point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)
+            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
+            normalized = np.divide(
+                point,
+                norms[None, :],
+                out=np.zeros_like(point),
+                where=norms[None, :] > 1e-14,
+            )
+            for branch in range(normalized.shape[1]):
+                complex_values.extend(normalized[:, branch].tolist())
+
+    values = np.asarray(complex_values, dtype=complex)
+    return np.concatenate((values.real, values.imag))
 
 
 def _evaluate_parameter_set(
