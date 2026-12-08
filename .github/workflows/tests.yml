@@ -95,6 +95,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_branch_veering_stress.py --output results/branch_veering_stress
 
+      - name: Run Stage 4B coupled-mode subset identifiability
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_coupled_mode_subset_identifiability.py --output results/coupled_mode_subsets
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
