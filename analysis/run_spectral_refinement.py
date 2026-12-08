@@ -196,7 +196,7 @@ def main():
     parser.add_argument("--basis-families", nargs="+",
                         choices=["legendre", "jacobi"],
                         default=["legendre", "jacobi"])
-    parser.add_argument("--hub-radius", type=float, default=0.0)
+    parser.add_argument("--mass-normalize", action="store_true",\n                        help="Apply a Cholesky mass-coordinate transformation")\n    parser.add_argument("--hub-radius", type=float, default=0.0)
     parser.add_argument("--length", type=float, default=1.0)
     args = parser.parse_args()
 
