@@ -8,6 +8,7 @@ from spectral_galerkin_reference import BeamParameters  # noqa: E402
 
 
 def test_conditioning_diagnostic_reports_gate_and_residual_metrics():
+    import numpy as np
     row = diagnose_case(
         omega=100.0,
         order=8,
@@ -19,6 +20,8 @@ def test_conditioning_diagnostic_reports_gate_and_residual_metrics():
     assert row["mass_condition_raw"] >= 1.0
     assert row["mass_condition_diagonally_scaled"] >= 1.0
     assert row["max_relative_frequency_change_on_quadrature_doubling"] >= 0.0
+    assert row["max_generalized_eigenvalue_condition"] >= 1.0
+    assert np.isfinite(row["max_generalized_eigenvalue_condition"])
 
 
 def test_jacobi_basis_spans_same_trial_space_with_better_mass_conditioning():
