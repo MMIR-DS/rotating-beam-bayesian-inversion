@@ -132,3 +132,55 @@ def test_standardized_fisher_metrics_report_rank_and_noise_scaling():
         rtol=2e-12,
         atol=2e-12,
     )
+
+def test_fixed_physical_speed_scale_column_matches_direct_difference():
+    from reference.identifiability import fixed_physical_speed_jacobian
+
+    theta = _theta(alpha=31.6, hub=0.1, omega_b=1.0)
+    speeds = np.array([0.0, 0.3, 0.7])
+    frequencies, jacobian = fixed_physical_speed_jacobian(
+        theta, speeds, subsystem="combined", order=8, n_modes=2,
+        speed_step=3e-4,
+    )
+
+    # Change omega_b while preserving each baseline physical Omega:
+    # Omega_bar(+/- h) = Omega_bar * exp(-/+ h).
+    h = 1e-4
+    plus = theta.copy()
+    minus = theta.copy()
+    plus[0] += h
+    minus[0] -= h
+    f_plus = frequency_observations(
+        plus, speeds * np.exp(-h), subsystem="combined", order=8, n_modes=2
+    )
+    f_minus = frequency_observations(
+        minus, speeds * np.exp(h), subsystem="combined", order=8, n_modes=2
+    )
+    direct = (f_plus - f_minus) / (2.0 * h)
+    np.testing.assert_allclose(
+        jacobian[:, 0], direct, rtol=4e-4, atol=2e-7
+    )
+    assert frequencies.shape == direct.shape
+
+
+def test_fixed_physical_speed_and_dimensionless_speed_jacobians_agree_at_zero():
+    from reference.identifiability import fixed_physical_speed_jacobian
+
+    theta = _theta(alpha=70.0)
+    f_dimless, j_dimless = finite_difference_jacobian(
+        theta, [0.0], subsystem="coupled", order=8, n_modes=3
+    )
+    f_physical, j_physical = fixed_physical_speed_jacobian(
+        theta, [0.0], subsystem="coupled", order=8, n_modes=3
+    )
+    np.testing.assert_allclose(f_physical, f_dimless, rtol=2e-12, atol=2e-12)
+    np.testing.assert_allclose(j_physical, j_dimless, rtol=2e-8, atol=2e-8)
+
+
+def test_dimensionless_speed_derivative_is_zero_at_rest():
+    from reference.identifiability import dimensionless_speed_derivative
+
+    derivative = dimensionless_speed_derivative(
+        _theta(), [0.0], subsystem="combined", order=8, n_modes=2
+    )
+    np.testing.assert_array_equal(derivative, np.zeros(4))
