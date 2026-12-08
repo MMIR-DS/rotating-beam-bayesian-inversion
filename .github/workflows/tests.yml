@@ -56,6 +56,9 @@ jobs:
       - name: Run Southwell coefficient checks
         run: python analysis/run_southwell_checks.py --output results/southwell
 
+      - name: Run dimensionless coupled mode-veering sweep
+        run: python analysis/run_dimensionless_veering.py --output results/dimensionless_veering
+
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
