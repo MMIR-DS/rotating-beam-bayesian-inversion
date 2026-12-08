@@ -28,3 +28,14 @@ jobs:
           pip install -r requirements.txt
       - name: Run full test suite
         run: python -m pytest -q
+      - name: Run compliant-root and damping numerical checks
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_damping_checks.py --output results/compliant_root_damping
+      - name: Upload numerical outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compliant-root-damping-python-${{ matrix.python-version }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 14
