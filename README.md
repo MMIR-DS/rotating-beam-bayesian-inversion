@@ -412,6 +412,19 @@ Branch-tracked and frequency-sorted Jacobians were identical for the selected fi
 
 All Jacobian/FIM additivity checks passed: combined frequency+damping, frequency+shape, damping+shape and frequency+damping+shape FIMs equal the sums of their component FIMs to relative errors below \(6\times10^{-16}\).
 
+
+
+### Finite-difference step sensitivity
+
+CI run [48107785331](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48107785331) passed all three Python test matrices and ran a doubled-step comparison (2h versus h) for the seven-parameter fixed-physical-speed Jacobians. Artifact ID: 16190585167.
+
+- Combined frequency+shape Jacobians changed by at most about 0.0033% across the two configurations; combined frequency+damping+shape showed the same order of stability.
+- Frequency-only Jacobians changed by at most about 0.0041%.
+- Shape-only Jacobians were more step-sensitive: up to 2.74% for α=31.6 and 0.103% for α=70. Damping-only Jacobians changed by up to 1.99% and 0.088%, respectively.
+- Minimum branch continuation MAC remained above0.999995, and parameter-family match MAC remained above0.999999.
+
+The combined frequency+shape result is stable under this step-doubling check. Shape-only and damping-only sensitivities, especially the α derivative at α=31.6, deserve a finer step sweep before being treated as converged.
+
 **Correction and limitations**
 
 An earlier combined-observation FIM pass mistakenly assigned the damping noise level to frequency rows; those combined FIM values were invalid and are superseded. The corrected mixed-noise implementation has regression tests for Jacobian and FIM additivity.
