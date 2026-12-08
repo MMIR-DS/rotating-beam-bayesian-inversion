@@ -3,6 +3,8 @@ name: Compliant Root and Damping Model
 on:
   push:
     branches: [stage5-root-compliance-damping]
+  pull_request:
+    branches: [stage4b-fixed-physical-shape]
   workflow_dispatch:
 
 permissions:
