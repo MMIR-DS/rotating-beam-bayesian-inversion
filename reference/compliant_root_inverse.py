@@ -265,6 +265,7 @@ def _evaluate_parameter_set(
     target_indices_by_subsystem = {}
     order_maps_by_subsystem = {}
     shape_components_by_subsystem = {}
+    shape_component_fractions_by_subsystem = {}
 
     for subsystem in ("out_of_plane", "coupled"):
         tracks, grid, targets, indices, current_omega_b = _track_one(
@@ -309,13 +310,14 @@ def _evaluate_parameter_set(
                 component_labels = baseline_tracks["shape_components"][subsystem]
                 component_fractions = baseline_tracks["shape_component_fractions"][subsystem]
             shape_components_by_subsystem[subsystem] = component_labels
+            shape_component_fractions_by_subsystem[subsystem] = component_fractions
             observations[f"{subsystem}_shape"] = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, component_labels,
             )
         else:
             shape_components_by_subsystem[subsystem] = None
-            component_fractions = None
+            shape_component_fractions_by_subsystem[subsystem] = None
             observations[f"{subsystem}_shape"] = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, None,
@@ -329,11 +331,6 @@ def _evaluate_parameter_set(
         }
         target_indices_by_subsystem[subsystem] = indices
         order_maps_by_subsystem[subsystem] = resolved_order_maps
-        if subsystem == "coupled":
-            shape_components_by_subsystem[subsystem] = component_labels
-        else:
-            shape_components_by_subsystem[subsystem] = None
-
     observations["combined_frequency"] = np.concatenate((
         observations["out_of_plane_frequency"],
         observations["coupled_frequency"],
@@ -380,10 +377,7 @@ def _evaluate_parameter_set(
         "target_indices": target_indices_by_subsystem,
         "order_maps": order_maps_by_subsystem,
         "shape_components": shape_components_by_subsystem,
-        "shape_component_fractions": {
-            "coupled": component_fractions if subsystem == "coupled" else None
-            for subsystem in ()
-        },
+        "shape_component_fractions": shape_component_fractions_by_subsystem,
         "diagnostics": diagnostics,
     }
 
