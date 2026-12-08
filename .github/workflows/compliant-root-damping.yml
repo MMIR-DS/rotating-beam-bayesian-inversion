@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# Numerical sweep checks matched clamped/free-root trial subspaces in both bending planes.
+# Numerical sweep checks matched clamped/free-root trial subspaces and full-spectrum stability.
 
 on:
   push:
