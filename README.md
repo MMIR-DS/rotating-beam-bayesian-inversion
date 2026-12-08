@@ -314,3 +314,24 @@ These values scale inversely with the assumed noise level: the tested scenarios 
 The linearized scaled-coordinate parameter shifts are local diagnostics, not posterior estimates or priors. They depend on the chosen parameter scales \((0.01,0.01,0.01\alpha)\), observation set and Jacobian conditioning. In particular, the hub-ratio shift can be appreciable for the 8-element mesh in the lowest-speed design. The results support retaining discretization error explicitly in any future inverse study and avoiding a coarse forward mesh when the intended relative observation noise is around \(10^{-3}\) or smaller.
 
 The historical 96/128-element diagnostic above remains useful for near-converged mesh behavior; run 163 adds the missing coarse regime and uses the mass-whitened FEM solver. Neither study includes experimental validation, root compliance, damping or Timoshenko model-form discrepancy. The next identifiability step is to distinguish fixed dimensionless-speed designs from experiments at fixed physical rotation speed before making any operating-speed recommendation.
+
+
+### Fixed physical shaft-speed sensitivity — CI run 168
+
+The earlier Stage 4A speed-design Jacobians held dimensionless speed \(\\bar\\Omega\) fixed while differentiating \(\\log\\omega_b\). The follow-up computes the alternative experiment in which physical shaft speed \(\\Omega\) is held fixed. The chain rule is
+
+\[
+\\left.\\frac{\\partial f}{\\partial\\log\\omega_b}\\right|_{\\Omega}
+= f-\\bar\\Omega\\left.\\frac{\\partial f}{\\partial\\bar\\Omega}\\right|_{\\omega_b}.
+\]
+
+The implementation was validated in [CI run 168](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48074232457), which passed on Python 3.10, 3.11 and 3.12. The full test suite passed in all three environments; the fixed-physical-speed numerical diagnostic ran in Python 3.12.
+
+Across the six parameter configurations (\(\\alpha=31.6,70\), \(\\bar a=0.05,0.1,0.25\)) and all five maximum-speed designs, the chain-rule Jacobian agreed with a direct finite difference that adjusted dimensionless speed to keep physical shaft speed constant:
+- Relative L2 discrepancy ranged from approximately \(2.05\\times10^{-6}\) to \(7.63\\times10^{-6}\).
+- Maximum absolute difference normalized by the frequency scale ranged from approximately \(4.64\\times10^{-6}\) to \(3.63\\times10^{-5}\).
+- Changing the dimensionless-speed derivative step from \(10^{-4}\) to \(3\\times10^{-4}\) or \(10^{-3}\) changed the derivative by at most approximately 0.124% in the tested configurations.
+
+The fixed-physical-speed and fixed-dimensionless-speed FIMs retained the same ranks in all 90 configuration/design/observation-subset rows: flapwise-only rank 2; coupled-only and combined rank 3. Their design trends were nearly unchanged. Averaged over the six configurations, the fixed-physical-speed combined-observation log-pseudodeterminant gain relative to maximum speed 0.5 was approximately 2.68, 5.15, 6.41 and 7.71 for maximum dimensionless speeds 1, 2, 3 and 5, respectively. The corresponding coupled-only gains were approximately 2.72, 5.32, 6.70 and 8.13; flapwise-only gains were approximately 2.63, 4.94, 5.99 and 6.93.
+
+Thus, maximum dimensionless speed 5 remains the best of the five tested designs under both experimental conventions. The fixed-physical-speed correction makes only a small difference to these local information metrics; it does not overturn the earlier trend. This is not an optimum proof, and \(\\bar\\Omega_{max}=5\) is not a real-machine RPM recommendation. The beam configurations, noise level \(10^{-3}\), and parameter increments are illustrative scenarios, not measured system specifications or priors. The analysis remains a local frequency-only identifiability study for the reconstructed Euler–Bernoulli model.
