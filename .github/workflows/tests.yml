@@ -43,3 +43,6 @@ jobs:
 
       - name: Run spectral p-refinement study
         run: python analysis/run_spectral_refinement.py --output results/spectral_refinement
+
+      - name: Run spectral conditioning diagnostics
+        run: python analysis/run_spectral_conditioning.py --output results/spectral_conditioning
