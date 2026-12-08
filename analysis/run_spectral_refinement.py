@@ -1,4 +1,4 @@
-"""P-refinement study for the independent Legendre spectral-Galerkin model.
+"""P-refinement study for independent Legendre/Jacobi spectral-Galerkin models.
 
 Run from the repository root:
     python analysis/run_spectral_refinement.py --output results/spectral_refinement
@@ -47,7 +47,9 @@ def subsystem_data(kind, omega, order, n_modes, parameters, grid, basis_family, 
     if kind == "coupled":
         values, _ = model.coupled_eigenpairs(n_modes, mass_normalize=mass_normalize)
         frequencies = np.sort(values.imag)
-        shapes = model.coupled_mode_shapes(\n            grid, n_modes, mass_normalize=mass_normalize\n        )
+        shapes = model.coupled_mode_shapes(
+            grid, n_modes, mass_normalize=mass_normalize
+        )
         # Keep both physical displacement components [u, v]; no derivatives.
         shape_matrix = shapes.reshape(len(grid) * 2, n_modes)
     elif kind == "out_of_plane":
@@ -66,11 +68,12 @@ def compare_orders(kind, omega, orders, n_modes, parameters, grid, basis_family,
     for order in orders:
         try:
             current = subsystem_data(
-                kind, omega, order, n_modes, parameters, grid, basis_family
+                kind, omega, order, n_modes, parameters, grid, basis_family, mass_normalize
             )
         except (ValueError, np.linalg.LinAlgError) as exc:
             rows.append({
                 "basis_family": basis_family,
+                "mass_normalize": bool(mass_normalize),
                 "subsystem": kind,
                 "omega_rad_s": float(omega),
                 "lower_order": previous[0] if previous is not None else "",
@@ -95,6 +98,7 @@ def compare_orders(kind, omega, orders, n_modes, parameters, grid, basis_family,
                 matched = int(mapping[mode])
                 rows.append({
                     "basis_family": basis_family,
+                    "mass_normalize": bool(mass_normalize),
                     "subsystem": kind,
                     "omega_rad_s": float(omega),
                     "lower_order": int(prev_order),
@@ -126,7 +130,7 @@ def run_study(orders, speeds, n_modes, parameters, grid, basis_families, mass_no
         for kind in ("coupled", "out_of_plane"):
             for omega in speeds:
                 rows.extend(compare_orders(
-                    kind, omega, orders, n_modes, parameters, grid, family
+                    kind, omega, orders, n_modes, parameters, grid, family, mass_normalize
                 ))
     summary = {}
     for family in basis_families:
@@ -196,7 +200,9 @@ def main():
     parser.add_argument("--basis-families", nargs="+",
                         choices=["legendre", "jacobi"],
                         default=["legendre", "jacobi"])
-    parser.add_argument("--mass-normalize", action="store_true",\n                        help="Apply a Cholesky mass-coordinate transformation")\n    parser.add_argument("--hub-radius", type=float, default=0.0)
+    parser.add_argument("--mass-normalize", action="store_true",
+                        help="Apply a Cholesky mass-coordinate transformation")
+    parser.add_argument("--hub-radius", type=float, default=0.0)
     parser.add_argument("--length", type=float, default=1.0)
     args = parser.parse_args()
 
@@ -214,13 +220,14 @@ def main():
     grid = np.linspace(0.0, parameters.L, 401)
     rows, summary = run_study(
         args.orders, args.speeds, args.n_modes, parameters, grid,
-        args.basis_families,
+        args.basis_families, args.mass_normalize,
     )
     args.output.mkdir(parents=True, exist_ok=True)
     write_csv(args.output / "spectral_p_refinement.csv", rows)
     metadata = {
         "model": "recovered report Euler-Bernoulli weak forms",
-        "basis_families": args.basis_families,\n        "mass_normalize": args.mass_normalize,
+        "basis_families": args.basis_families,
+        "mass_normalize": args.mass_normalize,
         "orders": args.orders,
         "speeds_rad_s": args.speeds,
         "n_modes": args.n_modes,
