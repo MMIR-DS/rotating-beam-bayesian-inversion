@@ -241,8 +241,9 @@ def fem_spectral_crosscheck(
                             if lower_meshes:
                                 lower_mesh = max(lower_meshes)
                                 lower_entry = fem_cache[(float(omega), lower_mesh)]
-                                lower_freq = lower_entry[ref_solver.replace("-", "_")]
-                                if ref_solver == "generalized-QEP":
+                                if ref_solver == "state-space":
+                                    lower_freq = lower_entry["state_space"]
+                                else:
                                     lower_freq = lower_entry["generalized"].get("frequencies")
                                 if isinstance(lower_freq, list):
                                     row["fem_mesh_change"] = float(
