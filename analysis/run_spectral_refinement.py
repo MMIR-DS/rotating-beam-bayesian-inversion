@@ -39,9 +39,10 @@ def displacement_mac(reference, candidate):
     )
 
 
-def subsystem_data(kind, omega, order, n_modes, parameters, grid):
+def subsystem_data(kind, omega, order, n_modes, parameters, grid, basis_family):
     model = SpectralGalerkinRotatingBeam(
-        omega=float(omega), order=int(order), parameters=parameters
+        omega=float(omega), order=int(order), parameters=parameters,
+        basis_family=basis_family,
     )
     if kind == "coupled":
         values, _ = model.coupled_eigenpairs(n_modes)
@@ -58,17 +59,18 @@ def subsystem_data(kind, omega, order, n_modes, parameters, grid):
     return np.asarray(frequencies), shape_matrix
 
 
-def compare_orders(kind, omega, orders, n_modes, parameters, grid):
+def compare_orders(kind, omega, orders, n_modes, parameters, grid, basis_family):
     """Compare valid orders and explicitly record rejected numerical solves."""
     rows = []
     previous = None
     for order in orders:
         try:
             current = subsystem_data(
-                kind, omega, order, n_modes, parameters, grid
+                kind, omega, order, n_modes, parameters, grid, basis_family
             )
         except (ValueError, np.linalg.LinAlgError) as exc:
             rows.append({
+                "basis_family": basis_family,
                 "subsystem": kind,
                 "omega_rad_s": float(omega),
                 "lower_order": previous[0] if previous is not None else "",
@@ -92,6 +94,7 @@ def compare_orders(kind, omega, orders, n_modes, parameters, grid):
             for mode in range(n_modes):
                 matched = int(mapping[mode])
                 rows.append({
+                    "basis_family": basis_family,
                     "subsystem": kind,
                     "omega_rad_s": float(omega),
                     "lower_order": int(prev_order),
@@ -117,62 +120,68 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def run_study(orders, speeds, n_modes, parameters, grid):
+def run_study(orders, speeds, n_modes, parameters, grid, basis_families):
     rows = []
-    for kind in ("coupled", "out_of_plane"):
-        for omega in speeds:
-            rows.extend(compare_orders(
-                kind, omega, orders, n_modes, parameters, grid
-            ))
+    for family in basis_families:
+        for kind in ("coupled", "out_of_plane"):
+            for omega in speeds:
+                rows.extend(compare_orders(
+                    kind, omega, orders, n_modes, parameters, grid, family
+                ))
     summary = {}
-    for kind in ("coupled", "out_of_plane"):
-        subset = [row for row in rows if row["subsystem"] == kind]
-        valid = [row for row in subset if row["status"] == "compared"]
-        failures = [row for row in subset if row["status"] == "solver_rejected"]
-        item = {
-            "comparisons": len(valid),
-            "solver_rejections": len(failures),
-            "rejected_cases": [
-                {
-                    "omega_rad_s": row["omega_rad_s"],
-                    "order": row["higher_order"],
-                    "reason": row["failure_reason"],
-                }
-                for row in failures
-            ],
-        }
-        if valid:
-            worst = max(valid, key=lambda row: row["relative_frequency_change"])
-            item.update({
-                "maximum_relative_frequency_change": worst["relative_frequency_change"],
-                "worst_case": {
-                    "omega_rad_s": worst["omega_rad_s"],
-                    "lower_order": worst["lower_order"],
-                    "higher_order": worst["higher_order"],
-                    "reference_mode": worst["reference_mode"],
-                    "matched_higher_order_mode": worst["matched_higher_order_mode"],
-                },
-                "minimum_displacement_shape_mac": min(
-                    row["displacement_shape_mac"] for row in valid
-                ),
-                "maximum_relative_frequency_change_by_order_pair": {
-                    f'{lo}_to_{hi}': max(
-                        row["relative_frequency_change"] for row in valid
-                        if row["lower_order"] == lo and row["higher_order"] == hi
-                    )
-                    for lo, hi in sorted({
-                        (row["lower_order"], row["higher_order"]) for row in valid
-                    })
-                },
-                "maximum_relative_frequency_change_by_speed": {
-                    str(speed): max(
-                        row["relative_frequency_change"] for row in valid
-                        if row["omega_rad_s"] == speed
-                    )
-                    for speed in sorted({row["omega_rad_s"] for row in valid})
-                },
-            })
-        summary[kind] = item
+    for family in basis_families:
+        summary[family] = {}
+        for kind in ("coupled", "out_of_plane"):
+            subset = [
+                row for row in rows
+                if row["basis_family"] == family and row["subsystem"] == kind
+            ]
+            valid = [row for row in subset if row["status"] == "compared"]
+            failures = [row for row in subset if row["status"] == "solver_rejected"]
+            item = {
+                "comparisons": len(valid),
+                "solver_rejections": len(failures),
+                "rejected_cases": [
+                    {
+                        "omega_rad_s": row["omega_rad_s"],
+                        "order": row["higher_order"],
+                        "reason": row["failure_reason"],
+                    }
+                    for row in failures
+                ],
+            }
+            if valid:
+                worst = max(valid, key=lambda row: row["relative_frequency_change"])
+                item.update({
+                    "maximum_relative_frequency_change": worst["relative_frequency_change"],
+                    "worst_case": {
+                        "omega_rad_s": worst["omega_rad_s"],
+                        "lower_order": worst["lower_order"],
+                        "higher_order": worst["higher_order"],
+                        "reference_mode": worst["reference_mode"],
+                        "matched_higher_order_mode": worst["matched_higher_order_mode"],
+                    },
+                    "minimum_displacement_shape_mac": min(
+                        row["displacement_shape_mac"] for row in valid
+                    ),
+                    "maximum_relative_frequency_change_by_order_pair": {
+                        f'{lo}_to_{hi}': max(
+                            row["relative_frequency_change"] for row in valid
+                            if row["lower_order"] == lo and row["higher_order"] == hi
+                        )
+                        for lo, hi in sorted({
+                            (row["lower_order"], row["higher_order"]) for row in valid
+                        })
+                    },
+                    "maximum_relative_frequency_change_by_speed": {
+                        str(speed): max(
+                            row["relative_frequency_change"] for row in valid
+                            if row["omega_rad_s"] == speed
+                        )
+                        for speed in sorted({row["omega_rad_s"] for row in valid})
+                    },
+                })
+            summary[family][kind] = item
     return rows, summary
 
 def main():
@@ -184,6 +193,9 @@ def main():
     parser.add_argument("--speeds", type=float, nargs="+",
                         default=[0.0, 100.0, 250.0, 500.0])
     parser.add_argument("--n-modes", type=int, default=6)
+    parser.add_argument("--basis-families", nargs="+",
+                        choices=["legendre", "jacobi"],
+                        default=["legendre", "jacobi"])
     parser.add_argument("--hub-radius", type=float, default=0.0)
     parser.add_argument("--length", type=float, default=1.0)
     args = parser.parse_args()
@@ -201,12 +213,14 @@ def main():
     parameters.validate()
     grid = np.linspace(0.0, parameters.L, 401)
     rows, summary = run_study(
-        args.orders, args.speeds, args.n_modes, parameters, grid
+        args.orders, args.speeds, args.n_modes, parameters, grid,
+        args.basis_families,
     )
     args.output.mkdir(parents=True, exist_ok=True)
     write_csv(args.output / "spectral_p_refinement.csv", rows)
     metadata = {
         "model": "recovered report Euler-Bernoulli weak forms",
+        "basis_families": args.basis_families,
         "orders": args.orders,
         "speeds_rad_s": args.speeds,
         "n_modes": args.n_modes,
