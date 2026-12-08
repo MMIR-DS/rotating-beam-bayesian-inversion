@@ -62,9 +62,10 @@ class DimensionlessCompliantRootBeam:
         Dimensionless in-plane transverse root translation stiffness.
     root_rotation_ratio : k_theta L/(E I)
         Dimensionless in-plane root rotation stiffness.
-    root_relaxation_time : omega_b*c_i/k_i
-        Common physical Kelvin-Voigt support relaxation time c_i/k_i in seconds.
-        The dimensionless root damping matrix is omega_b * root_relaxation_time * K_root.
+    root_relaxation_time : c_i/k_i [s]
+        Common physical Kelvin-Voigt support relaxation time in seconds. Its
+        dimensionless value is omega_b * root_relaxation_time, so the damping
+        matrix is omega_b * root_relaxation_time * K_root.
     """
 
     def __init__(
