@@ -23,10 +23,14 @@ from reference.spectral_galerkin_reference import (  # noqa: E402
 )
 
 
-def relative_matrix_difference(a, b):
-    return float(np.linalg.norm(a - b, ord="fro") / max(
-        np.linalg.norm(b, ord="fro"), np.finfo(float).tiny
-    ))
+def relative_difference(a, b):
+    a = np.asarray(a)
+    b = np.asarray(b)
+    norm = np.linalg.norm
+    denominator = max(norm(b, ord="fro") if b.ndim == 2 else norm(b),
+                      np.finfo(float).tiny)
+    numerator = norm(a - b, ord="fro") if a.ndim == 2 else norm(a - b)
+    return float(numerator / denominator)
 
 
 def run_case(order, omega, basis, parameters):
@@ -42,7 +46,7 @@ def run_case(order, omega, basis, parameters):
     high_matrices = (*high.coupled_matrices(), *high.out_of_plane_matrices())
     names = ("M_coupled", "C_coupled", "K_coupled", "M_out_of_plane", "K_out_of_plane")
     matrix_errors = {
-        name: relative_matrix_difference(a, b)
+        name: relative_difference(a, b)
         for name, a, b in zip(names, low_matrices, high_matrices)
     }
 
@@ -54,8 +58,8 @@ def run_case(order, omega, basis, parameters):
     dimensionless_c = low.coupled_frequencies(4)
     dimensionless_w = low.out_of_plane_frequencies(4)
     frequency_errors = {
-        "coupled": relative_matrix_difference(dimensionless_c, dimensional_c),
-        "out_of_plane": relative_matrix_difference(dimensionless_w, dimensional_w),
+        "coupled": relative_difference(dimensionless_c, dimensional_c),
+        "out_of_plane": relative_difference(dimensionless_w, dimensional_w),
     }
     return {
         "basis": basis,
