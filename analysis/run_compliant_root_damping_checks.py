@@ -101,6 +101,68 @@ def run_configuration(alpha, hub_ratio, order):
             "damping_ratios": result["damping_ratios"].tolist(),
             "max_qep_residual": max(_qep_residuals(result)),
         })
+    out_of_plane_stiffness_rows = []
+    for ratio in (10.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7):
+        model = DimensionlessCompliantRootBeam(
+            theta, omega_bar=0.0, order=order,
+            root_axial_ratio=ratio,
+            root_transverse_ratio=ratio,
+            root_rotation_ratio=ratio,
+            root_relaxation_time=0.0,
+        )
+        result = model.out_of_plane_eigenpairs(n_modes=6)
+        reference = DimensionlessRotatingBeam(
+            omega=0.0, order=order, parameters=parameters
+        ).out_of_plane_dimensionless_frequencies(n_modes=6)
+        relative = np.abs(result["frequencies"] - reference) / reference
+        out_of_plane_stiffness_rows.append({
+            "root_stiffness_ratio": ratio,
+            "relative_error_vs_clamped": relative.tolist(),
+            "max_relative_error_vs_clamped": float(np.max(relative)),
+            "max_qep_residual": max(_qep_residuals(result)),
+        })
+
+    out_of_plane_compliance_rows = []
+    for speed in (0.0, 0.25, 0.5, 1.0):
+        clamped = DimensionlessRotatingBeam(
+            omega=speed * np.exp(theta[0]),
+            order=order,
+            parameters=parameters,
+        ).out_of_plane_dimensionless_frequencies(n_modes=6)
+        for ratio in (10.0, 100.0, 1e3):
+            result = DimensionlessCompliantRootBeam(
+                theta, omega_bar=speed, order=order,
+                root_axial_ratio=ratio,
+                root_transverse_ratio=ratio,
+                root_rotation_ratio=ratio,
+                root_relaxation_time=0.0,
+            ).out_of_plane_eigenpairs(n_modes=6)
+            relative = (result["frequencies"] - clamped) / clamped
+            out_of_plane_compliance_rows.append({
+                "dimensionless_speed": speed,
+                "root_stiffness_ratio": ratio,
+                "relative_frequency_shift_vs_clamped": relative.tolist(),
+                "max_abs_relative_frequency_shift": float(np.max(np.abs(relative))),
+                "max_qep_residual": max(_qep_residuals(result)),
+            })
+
+    out_of_plane_damping_rows = []
+    for relaxation_time in (0.0, 1e-4, 1e-3, 1e-2):
+        result = DimensionlessCompliantRootBeam(
+            theta, omega_bar=0.5, order=order,
+            root_axial_ratio=100.0,
+            root_transverse_ratio=100.0,
+            root_rotation_ratio=100.0,
+            root_relaxation_time=relaxation_time,
+        ).out_of_plane_eigenpairs(n_modes=6)
+        out_of_plane_damping_rows.append({
+            "physical_support_relaxation_time_seconds": relaxation_time,
+            "frequencies": result["frequencies"].tolist(),
+            "decay_rates": result["decay_rates"].tolist(),
+            "damping_ratios": result["damping_ratios"].tolist(),
+            "max_qep_residual": max(_qep_residuals(result)),
+        })
+
     return {
         "alpha": alpha,
         "hub_radius_ratio": hub_ratio,
@@ -108,6 +170,9 @@ def run_configuration(alpha, hub_ratio, order):
         "rigid_root_limit": stiffness_rows,
         "finite_compliance_speed_sweep": compliance_rows,
         "kelvin_voigt_damping_sweep": damping_rows,
+        "out_of_plane_rigid_root_limit": out_of_plane_stiffness_rows,
+        "out_of_plane_finite_compliance_speed_sweep": out_of_plane_compliance_rows,
+        "out_of_plane_kelvin_voigt_damping_sweep": out_of_plane_damping_rows,
     }
 
 
@@ -127,14 +192,14 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     (output / "compliant_root_damping_checks.json").write_text(
         json.dumps({
-            "model": "dimensionless coupled axial/in-plane Euler-Bernoulli beam",
+            "model": "dimensionless coupled axial/in-plane and separate out-of-plane Euler-Bernoulli beam",
             "root_model": "finite axial/transverse/rotational springs with common Kelvin-Voigt support relaxation time",
             "damping_parameter_units": "physical seconds, c_i/k_i",
             "configurations": results,
             "limitations": [
                 "illustrative dimensionless configurations, not calibrated physical supports",
                 "support damping only; no distributed material damping",
-                "coupled axial/in-plane subsystem only; out-of-plane extension deferred",
+                "shared isotropic transverse/rotational root support assumed across the two bending planes",
                 "numerical convergence checks do not constitute experimental validation",
                 "frequency-order comparisons are preliminary; no branch MAC assignment is used in this diagnostic",
             ],
