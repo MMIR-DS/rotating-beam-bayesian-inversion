@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI refines speed resolution and includes extra modes around compliant-root interactions.
+# CI refines speed resolution, validates branch identity, and runs the nuisance-FIM pilot.
 
 on:
   push:
@@ -35,6 +35,9 @@ jobs:
       - name: Run branch-aware compliant-root tracking diagnostic
         if: matrix.python-version == '3.12'
         run: python analysis/run_compliant_root_branch_tracking.py --n-modes 8 --speed-step 0.05 --output results/compliant_root_branch_tracking
+      - name: Run fixed-physical-speed nuisance FIM pilot
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_nuisance_fim.py --output results/compliant_root_nuisance_fim
       - name: Upload numerical outputs
         if: always()
         uses: actions/upload-artifact@v4
