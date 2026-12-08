@@ -180,6 +180,9 @@ python analysis/run_dimensionless_veering.py --configuration benchmark --max-spe
 python analysis/run_dimensionless_fem_solver_diagnostics.py --output results/dimensionless_fem_conditioning
 python analysis/run_dimensionless_fem_mesh_sensitivity.py --output results/dimensionless_fem_mesh_sensitivity
 python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
+python analysis/run_identifiability_jacobian_checks.py --output results/identifiability_jacobians
+python analysis/run_speed_design.py --output results/speed_design
+python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
 ```
 
 The p-refinement and conditioning scripts compare Legendre and Jacobi bases by default. The default hub radius is zero unless explicitly supplied. Replace it with a sourced physical value before interpreting results as representative of a particular rotor.
@@ -235,3 +238,34 @@ These checks support the structural hypothesis for this recovered model and thes
 - Next: compare equal-count speed designs with maxima \\(\\bar\\Omega_{\\max}\\in\\{0.5,1,2,3,5\\}\\), always including zero; report standardized FIM singular spectra, identifiable combinations and parameter correlations for each observation subset and noise scenario.
 - Then quantify discretization-induced parameter bias using \\(\\delta\\theta_{\\rm mesh}\\approx J^+\\delta f_{\\rm mesh}\\), with matched FEM mesh observations and verified modal correspondence.
 - Bayesian sampling remains deferred.
+
+
+### Equal-count speed-design results — CI run 139
+
+The speed-design study compares five equal-count designs, each with five equally spaced speed settings including zero and maximum dimensionless speeds \\(0.5,1,2,3,5\\). It evaluates six parameter configurations (\\(\\alpha\\in\\{31.6,70\\}\\), \\(\\bar a\\in\\{0.05,0.1,0.25\\}\\)), three observation subsets, and relative-noise scenarios \\(10^{-4},10^{-3},10^{-2}\\). All three Python CI environments completed the full workflow successfully; their speed-design artifacts were downloaded and compared.
+
+For the combined observations at relative noise \\(10^{-3}\\), the mean log-pseudodeterminant gain relative to the \\(\\bar\\Omega_{\\max}=0.5\\) design was:
+- \\(\\bar\\Omega_{\\max}=1\\): 2.68
+- \\(\\bar\\Omega_{\\max}=2\\): 5.16
+- \\(\\bar\\Omega_{\\max}=3\\): 6.43
+- \\(\\bar\\Omega_{\\max}=5\\): 7.77
+
+At the same points, the mean condition number of the standardized whitened Jacobian's identifiable subspace fell from approximately 322 at maximum 0.5 to 84.2, 24.4, 13.0 and 6.68 at maxima 1, 2, 3 and 5, respectively. Coupled-only observations showed a mean log-pseudodeterminant gain of 8.19 at maximum 5; flapwise-only showed 6.93 but remained rank 2. Coupled and combined observations remained rank 3 in all tested configurations.
+
+These results indicate increasing local information over the tested dimensionless design range under the selected parameter scaling and relative-frequency observation model. They do not establish an optimum: the tested range ends at 5, and information may not continue to improve monotonically outside it. Nor do they establish a physical operating schedule. The designs hold \\(\\bar\\Omega\\) fixed while differentiating \\(\\log\\omega_b\\), which differs from an experiment at fixed physical RPM.
+
+The three CI environments agreed closely: the maximum observed cross-environment spread in the log-pseudodeterminant for a matched design/configuration/subset/noise case was approximately 0.0031. A common relative-noise multiplier scales all singular values and FIM magnitudes but does not change rank, condition number or parameter-correlation geometry in this independent relative-noise model. The noise values remain scenarios, not measured data.
+
+The speed-design artifacts include full standardized singular spectra, identifiable-subspace condition numbers, parameter correlations and scaled-coordinate uncertainty proxies. The parameter scales are \\( (0.01,0.01,0.01\\alpha) \\) for \\( (\\log\\omega_b,\\bar a,\\alpha) \\); these are local comparison increments, not priors.
+
+### FEM mesh-error propagation into parameter bias — implementation added
+
+The reference/mesh_bias.py module implements two-mesh Richardson extrapolation and local linearized parameter-bias calculations. The analysis/run_mesh_parameter_bias.py script is the next exploratory diagnostic. It:
+- computes coupled FEM frequencies on 96- and 128-element meshes for the six Stage 4A parameter configurations and the union of candidate speed points;
+- matches FEM modes between meshes with common-grid displacement MAC and Hungarian assignment;
+- assumes an \\(h^2\\) Richardson rate, consistent with the previously observed mode-3 trend, and estimates the 128-element frequency error;
+- propagates the extrapolated-minus-finite-mesh frequency residual through the spectral order-16 Jacobian, reporting both unweighted and relative-frequency-weighted scaled-coordinate parameter shifts.
+
+This extrapolation is an estimate, not an error bound. The \\(h^2\\) rate is not re-estimated independently at every parameter/speed point in this first implementation. The expensive diagnostic is enabled only in the Python 3.12 CI job; its helper functions and tests run in the full Python-version matrix. Results will be interpreted only after the CI artifact is inspected. The calculation uses coupled observations because this subsystem carries \\(\\alpha\\) sensitivity; a separate flapwise-only discretization-bias check remains possible.
+
+The bias convention is \\(\\delta f=f_{\\rm Richardson}-f_{128}\\), so \\(\\delta\\theta\\approx J^+\\delta f\\) is the local parameter shift required to compensate for the finite-mesh frequency error. The result depends on the chosen parameter scaling, observation weighting and local linearization. It is not a posterior uncertainty or a physical parameter estimate.
