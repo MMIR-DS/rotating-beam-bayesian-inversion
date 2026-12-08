@@ -65,6 +65,9 @@ jobs:
       - name: Run dimensionless FEM solver conditioning checks
         run: python analysis/run_dimensionless_fem_solver_diagnostics.py --output results/dimensionless_fem_conditioning
 
+      - name: Run dimensionless FEM mesh sensitivity and mode tracking
+        run: python analysis/run_dimensionless_fem_mesh_sensitivity.py --output results/dimensionless_fem_mesh_sensitivity
+
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
