@@ -91,6 +91,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_branch_aware_jacobians.py --output results/branch_aware_jacobians
 
+      - name: Run Stage 4B near-veering branch-identity stress test
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_branch_veering_stress.py --output results/branch_veering_stress
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
