@@ -137,3 +137,23 @@ def test_out_of_plane_kelvin_voigt_support_damping_produces_decay():
     assert np.all(result["decay_rates"] > 0.0)
     assert np.all(result["damping_ratios"] > 0.0)
     assert np.all(result["damping_ratios"] < 1.0)
+
+
+def test_coupled_stiff_root_limit_recovers_clamped_reference():
+    from reference.dimensionless_rotating_beam import DimensionlessRotatingBeam
+    from reference.identifiability import DimensionlessParameterization
+
+    theta = np.array([0.0, 0.1, 31.6])
+    parameters = DimensionlessParameterization.from_vector(theta).beam_parameters()
+    model = DimensionlessCompliantRootBeam(
+        theta, omega_bar=0.0, order=10,
+        root_axial_ratio=1e7,
+        root_transverse_ratio=1e7,
+        root_rotation_ratio=1e7,
+        root_relaxation_time=0.0,
+    )
+    actual = model.eigenpairs(n_modes=6)["frequencies"]
+    expected = DimensionlessRotatingBeam(
+        omega=0.0, order=10, parameters=parameters
+    ).coupled_dimensionless_frequencies(n_modes=6)
+    np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-7)
