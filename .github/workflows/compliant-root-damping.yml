@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI compares branch-tracked and frequency-sorted observations with FIM additivity checks.
+# CI validates branch-tracked normalized shape observations and combined FIM additivity.
 
 on:
   push:
