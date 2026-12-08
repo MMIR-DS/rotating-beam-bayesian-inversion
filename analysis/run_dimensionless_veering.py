@@ -26,14 +26,19 @@ def main():
     parser.add_argument("--order", type=int, default=16)
     parser.add_argument("--basis-family", choices=["legendre", "jacobi"], default="legendre")
     parser.add_argument("--modes", type=int, default=6)
+    parser.add_argument("--configuration", choices=["baseline", "benchmark", "both"], default="both")
     args = parser.parse_args()
     if args.order < 4 or args.modes < 4 or args.speed_step <= 0:
         parser.error("order >=4, modes >=4 and speed-step >0 are required")
 
-    configurations = [
-        {"label": "reconstructed_baseline", "alpha": 31.6227766017, "hub_radius_ratio": 0.0},
-        {"label": "yoo_shin_comparison", "alpha": 70.0, "hub_radius_ratio": 0.1},
-    ]
+    configurations = {
+        "baseline": [{"label": "reconstructed_baseline", "alpha": 31.6227766017, "hub_radius_ratio": 0.0}],
+        "benchmark": [{"label": "yoo_shin_comparison", "alpha": 70.0, "hub_radius_ratio": 0.1}],
+        "both": [
+            {"label": "reconstructed_baseline", "alpha": 31.6227766017, "hub_radius_ratio": 0.0},
+            {"label": "yoo_shin_comparison", "alpha": 70.0, "hub_radius_ratio": 0.1},
+        ],
+    }[args.configuration]
     all_rows, summaries = [], []
     for config in configurations:
         rows, summary = run_dimensionless_coupled_sweep(
