@@ -1,5 +1,6 @@
 """Tests for structure-preserving FEM QEP perturbations."""
 import numpy as np
+from scipy.linalg import cholesky
 
 from analysis.run_dimensionless_fem_qep_perturbations import (
     run_case,
@@ -22,8 +23,17 @@ def test_structured_directions_preserve_matrix_symmetry_classes():
     assert np.allclose(dM, dM.T, atol=1e-13)
     assert np.allclose(dK, dK.T, atol=1e-13)
     assert np.allclose(dC, -dC.T, atol=1e-13)
-    assert np.isclose(np.linalg.norm(dM, "fro"), np.linalg.norm(M, "fro"))
-    assert np.isclose(np.linalg.norm(dK, "fro"), np.linalg.norm(K, "fro"))
+    Lm = cholesky(M, lower=True)
+    Lk = cholesky(K, lower=True)
+    mass_metric = np.linalg.solve(Lm, dM)
+    mass_metric = np.linalg.solve(Lm, mass_metric.T).T
+    stiffness_metric = np.linalg.solve(Lk, dK)
+    stiffness_metric = np.linalg.solve(Lk, stiffness_metric.T).T
+    assert np.isclose(np.linalg.norm(mass_metric, 2), 1.0, rtol=1e-10)
+    assert np.isclose(np.linalg.norm(stiffness_metric, 2), 1.0, rtol=1e-10)
+    for epsilon in (1e-10, 1e-8, 1e-6):
+        np.linalg.cholesky(M + epsilon * dM)
+        np.linalg.cholesky(K + epsilon * dK)
 
 
 def test_small_fem_perturbation_has_accepted_roots_and_mode_matching():
