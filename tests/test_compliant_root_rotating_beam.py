@@ -24,7 +24,7 @@ def test_compliant_root_matrix_structure_and_positive_support_energy():
     Croot = matrices["C_root"]
     Kroot = matrices["K_root"]
 
-    assert M.shape == (20, 20)
+    assert M.shape == (23, 23)
     np.testing.assert_allclose(M, M.T, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(Cgyro, -Cgyro.T, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(Kroot, Kroot.T, rtol=0.0, atol=1e-13)
@@ -101,7 +101,7 @@ def test_out_of_plane_root_matrices_and_damping_are_well_formed():
     model = _model(root_relaxation_time=1e-3)
     matrices = model.out_of_plane_matrices()
     M, Croot, Kroot = matrices["M"], matrices["C_root"], matrices["K_root"]
-    assert M.shape == (10, 10)
+    assert M.shape == (12, 12)
     np.testing.assert_allclose(M, M.T, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(Kroot, Kroot.T, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(
