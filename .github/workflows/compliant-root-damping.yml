@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI checks tolerance-safe fixed-speed target indexing and nuisance Jacobians.
+# CI verifies stacked Jacobian consistency and persists standardized FIM diagnostics.
 
 on:
   push:
