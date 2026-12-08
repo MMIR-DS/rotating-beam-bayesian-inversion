@@ -36,7 +36,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_model_form_comparison.py` — Euler–Bernoulli/Timoshenko out-of-plane comparison under explicitly illustrative assumptions.
 - `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families.
 - `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, eigenvalue sensitivity and quadrature-frequency sensitivity diagnostics.
-- `analysis/run_dimensionless_quadrature_checks.py` — matrix-level comparison of p+3 and higher Gauss rules, plus dimensional/dimensionless frequency equivalence.
+- `analysis/run_dimensionless_quadrature_checks.py` — matrix-level comparison of p+3 and higher Gauss rules, plus a scaled dimensional/dimensionless matrix equivalence check.
 - `analysis/run_forward_uncertainty_checks.py` — structured perturbations of physical QEP matrices and FEM mesh/solver cross-checks.
 
 ## Dimensionless formulation
@@ -59,7 +59,7 @@ $$
 
 The implementation assembles the dimensionless weak-form matrices directly; it does not merely rescale the final dimensional eigenvalues. The dimensional solver remains available as an independent algebraic cross-check.
 
-For polynomial trial spaces of order p, the largest matrix integrand degree is 2p+2 (from centrifugal geometric stiffness). A Gauss–Legendre rule with p+3 points is therefore sufficient for exact polynomial integration in exact arithmetic. The diagnostic compares those matrices directly with a rule using 2p+6 points. Floating-point matrix differences and dimensional/dimensionless eigenfrequency differences are reported separately.
+For polynomial trial spaces of order p, the largest matrix integrand degree is 2p+2 (from centrifugal geometric stiffness). A Gauss–Legendre rule with p+3 points is therefore sufficient for exact polynomial integration in exact arithmetic. The diagnostic compares those matrices directly with a rule using 2p+6 points. Matrix differences are reported separately from the frequency differences produced by the two eigenvalue formulations. The latter can expose eigenvalue sensitivity even when the assembled matrices are algebraically equivalent.
 
 ## Current verification evidence
 
@@ -70,8 +70,8 @@ For polynomial trial spaces of order p, the largest matrix integrand degree is 2
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
 - Quadrature doubling previously changed some high-order coupled eigenfrequencies. Those results were eigenvalue comparisons only; the new diagnostic separately checks the assembled matrices to determine whether integration itself is responsible.
 - A 64-element Hermite FEM comparison showed close agreement between two eigenvalue formulations; some 128-element cases remain rejected by existing quality gates.
-- The dimensionless implementation is newly added. Its matrix-level quadrature checks and dimensional-equivalence tests are now part of CI; numerical results must be confirmed by the workflow before being treated as verified.
-- Latest previously confirmed CI run 85 passed on Python 3.10, 3.11 and 3.12 with 75 tests per version. The new dimensionless tests are pending their first CI run.
+- The dimensionless implementation and scaled matrix-equivalence tests are newly added. The first CI run exposed coupled mode-3 frequency differences between dimensionless and dimensional eigenvalue solves (up to roughly 7e-6 relative in the tested cases), while matrix-level quadrature checks passed. The frequency discrepancy is retained as a solver-sensitivity diagnostic, not hidden by loosening tolerances.
+- The new verification workflow is being rerun after replacing the overstrict eigenfrequency equality assertion with direct matrix-equivalence tests.
 
 ## Important interpretation limits
 
