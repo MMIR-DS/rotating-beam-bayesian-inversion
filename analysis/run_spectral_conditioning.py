@@ -64,15 +64,17 @@ def matrix_conditioning(M, K):
     }
 
 
-def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2):
+def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2, basis_family="legendre"):
     base_nq = max(80, 4 * order + 24)
     models = [
         SpectralGalerkinRotatingBeam(
-            omega, order, parameters, quadrature_order=base_nq
+            omega, order, parameters, quadrature_order=base_nq,
+            basis_family=basis_family
         ),
         SpectralGalerkinRotatingBeam(
             omega, order, parameters,
             quadrature_order=base_nq * quadrature_multiplier,
+            basis_family=basis_family,
         ),
     ]
     spectra = [
@@ -85,6 +87,7 @@ def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2):
         np.abs(lam_hi.imag), np.finfo(float).tiny
     )
     return {
+        "basis_family": basis_family,
         "omega_rad_s": float(omega),
         "spectral_order": int(order),
         "base_quadrature_points": int(base_nq),
@@ -120,6 +123,9 @@ def main():
     parser.add_argument("--speeds", type=float, nargs="+",
                         default=[0.0, 100.0, 250.0, 500.0])
     parser.add_argument("--n-modes", type=int, default=6)
+    parser.add_argument("--basis-families", nargs="+",
+                        choices=["legendre", "jacobi"],
+                        default=["legendre", "jacobi"])
     parser.add_argument("--hub-radius", type=float, default=0.0)
     args = parser.parse_args()
 
@@ -133,7 +139,11 @@ def main():
     parameters = BeamParameters(hub_radius=args.hub_radius)
     parameters.validate()
     rows = [
-        diagnose_case(omega, order, args.n_modes, parameters)
+        diagnose_case(
+            omega, order, args.n_modes, parameters,
+            basis_family=family,
+        )
+        for family in args.basis_families
         for order in args.orders
         for omega in args.speeds
     ]
@@ -141,30 +151,44 @@ def main():
     write_csv(args.output / "coupled_spectral_conditioning.csv", rows)
     summary = {
         "model": "coupled axial/in-plane recovered Euler-Bernoulli weak form",
+        "basis_families": args.basis_families,
         "orders": args.orders,
         "speeds_rad_s": args.speeds,
         "n_modes": args.n_modes,
         "hub_radius_m": args.hub_radius,
-        "rejected_cases": [
-            {"order": row["spectral_order"], "omega_rad_s": row["omega_rad_s"],
-             "max_scaled_real_part": row["max_scaled_real_part"]}
-            for row in rows if row["existing_gate_would_reject"]
-        ],
-        "max_mass_condition_raw": max(row["mass_condition_raw"] for row in rows),
-        "max_mass_condition_scaled": max(
-            row["mass_condition_diagonally_scaled"] for row in rows
-        ),
-        "max_normalized_qep_residual": max(
-            row["max_normalized_qep_residual"] for row in rows
-        ),
-        "max_quadrature_frequency_change": max(
-            row["max_relative_frequency_change_on_quadrature_doubling"]
-            for row in rows
-        ),
+        "by_basis_family": {
+            family: {
+                "rejected_cases": [
+                    {"order": row["spectral_order"], "omega_rad_s": row["omega_rad_s"],
+                     "max_scaled_real_part": row["max_scaled_real_part"]}
+                    for row in rows
+                    if row["basis_family"] == family and row["existing_gate_would_reject"]
+                ],
+                "max_mass_condition_raw": max(
+                    row["mass_condition_raw"] for row in rows
+                    if row["basis_family"] == family
+                ),
+                "max_mass_condition_scaled": max(
+                    row["mass_condition_diagonally_scaled"] for row in rows
+                    if row["basis_family"] == family
+                ),
+                "max_normalized_qep_residual": max(
+                    row["max_normalized_qep_residual"] for row in rows
+                    if row["basis_family"] == family
+                ),
+                "max_quadrature_frequency_change": max(
+                    row["max_relative_frequency_change_on_quadrature_doubling"]
+                    for row in rows if row["basis_family"] == family
+                ),
+            }
+            for family in args.basis_families
+        },
         "interpretation": (
             "Conditioning and eigenpair residual diagnostics only. The real-part "
             "gate is reported, not changed. Numerical rejection is not evidence "
-            "of physical instability."
+            "of physical instability. The Jacobi basis spans the same polynomial "
+            "trial spaces as the Legendre basis but is weighted-orthogonal for "
+            "the mass inner products."
         ),
     }
     (args.output / "summary.json").write_text(
