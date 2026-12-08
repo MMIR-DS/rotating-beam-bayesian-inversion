@@ -10,8 +10,8 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
 | Stage 3E — Independent discretization and model-form assessment | Complete for illustrative reconstructed Euler–Bernoulli numerical checks; no physical validation |
-| Stage 4A — Dimensionless forward observations and Jacobian checks | Exploratory speed-design and FEM mesh-bias studies implemented and inspected; physical operating envelope and branch-aware Jacobians remain open |
-| Stage 5 — Bayesian inverse identification | Deferred |
+| Stage 4A — Dimensionless forward observations and Jacobian checks | Speed-design, FEM mesh-bias and fixed-physical-speed Jacobian checks implemented; physical operating envelope and measurement calibration remain open |
+| Stage 4B — Branch-aware frequency and mode-shape observations | Implemented and numerically checked at fixed dimensionless and fixed physical speeds; idealized measurement assumptions remain |\n| Pre-Bayesian nuisance-model robustness — compliant root and support damping | Forward model and numerical checks validated; inverse identifiability pending |\n| Stage 5 — Bayesian inverse identification | Deferred until nuisance effects and discrepancy are assessed |
 | Stage 6 — Research synthesis and publication | Not started |
 
 ## Model scope
