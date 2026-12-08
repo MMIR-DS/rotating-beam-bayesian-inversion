@@ -1,5 +1,6 @@
 """Tests for theoretical point-displacement mode-shape observation operators."""
 import numpy as np
+from scipy.integrate import trapezoid
 
 from reference.measurement_operators import (
     align_parameter_tracks,
@@ -23,7 +24,7 @@ def test_branch_shape_measurements_are_normalized_and_preserve_branch_order():
     assert dense.shape == (2, 401, 2, 4)
     assert np.all(np.isfinite(values))
     assert np.all(np.isfinite(dense))
-    norms = np.sqrt(np.trapz(np.abs(dense)**2, np.linspace(0.0, 1.0, 401), axis=1))
+    norms = np.sqrt(trapezoid(np.abs(dense)**2, np.linspace(0.0, 1.0, 401), axis=1))
     # A component that is identically zero remains zero; every active component
     # is normalized to unit spatial L2 norm.
     active = np.max(np.abs(dense), axis=1) > 1e-12
