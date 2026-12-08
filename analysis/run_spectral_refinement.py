@@ -110,11 +110,17 @@ def run_study(orders, speeds, n_modes, parameters, grid):
     summary = {}
     for kind in ("coupled", "out_of_plane"):
         subset = [row for row in rows if row["subsystem"] == kind]
+        worst = max(subset, key=lambda row: row["relative_frequency_change"])
         summary[kind] = {
             "comparisons": len(subset),
-            "maximum_relative_frequency_change": max(
-                row["relative_frequency_change"] for row in subset
-            ),
+            "maximum_relative_frequency_change": worst["relative_frequency_change"],
+            "worst_case": {
+                "omega_rad_s": worst["omega_rad_s"],
+                "lower_order": worst["lower_order"],
+                "higher_order": worst["higher_order"],
+                "reference_mode": worst["reference_mode"],
+                "matched_higher_order_mode": worst["matched_higher_order_mode"],
+            },
             "minimum_displacement_shape_mac": min(
                 row["displacement_shape_mac"] for row in subset
             ),
@@ -127,6 +133,13 @@ def run_study(orders, speeds, n_modes, parameters, grid):
                     (row["lower_order"], row["higher_order"]) for row in subset
                 })
             },
+            "maximum_relative_frequency_change_by_speed": {
+                str(speed): max(
+                    row["relative_frequency_change"] for row in subset
+                    if row["omega_rad_s"] == speed
+                )
+                for speed in sorted({row["omega_rad_s"] for row in subset})
+            },
         }
     return rows, summary
 
@@ -136,7 +149,7 @@ def main():
     parser.add_argument("--output", type=Path,
                         default=ROOT / "results" / "spectral_refinement")
     parser.add_argument("--orders", type=int, nargs="+",
-                        default=[12, 16, 20, 24])
+                        default=[12, 16, 20, 24, 28, 32])
     parser.add_argument("--speeds", type=float, nargs="+",
                         default=[0.0, 100.0, 250.0, 500.0])
     parser.add_argument("--n-modes", type=int, default=6)
