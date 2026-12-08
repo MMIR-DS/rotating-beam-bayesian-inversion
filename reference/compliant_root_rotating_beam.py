@@ -1,0 +1,227 @@
+"""Dimensionless rotating-beam model with a compliant, damped root.
+
+This is a separate model-form extension. The recovered clamped, undamped
+reference model is not modified. The first implementation covers the coupled
+axial/in-plane subsystem; the out-of-plane extension is intentionally deferred.
+
+Root springs are represented by boundary energy terms. A common Kelvin-Voigt
+support relaxation time multiplies the root-spring stiffness matrix to form
+the associated root dashpot matrix. It is a controlled nuisance model, not a
+claim that all physical damping is concentrated at the root.
+"""
+from __future__ import annotations
+
+import numpy as np
+from numpy.polynomial.legendre import leggauss, legval, legder
+from scipy.linalg import eig
+
+from reference.identifiability import DimensionlessParameterization
+
+
+def _free_legendre_basis(order: int, xi: np.ndarray):
+    """Legendre trial functions with no essential root constraints.
+
+    Returns values and first/second derivatives with respect to xi in [−1,1].
+    The unconstrained basis is necessary because finite root springs permit
+    nonzero axial/transverse displacement and nonzero bending slope at xi=-1.
+    """
+    values = np.empty((xi.size, order))
+    first = np.empty_like(values)
+    second = np.empty_like(values)
+    endpoint_values = np.empty(order)
+    endpoint_first = np.empty(order)
+    for j in range(order):
+        coeff = np.zeros(j + 1)
+        coeff[-1] = 1.0
+        d1 = legder(coeff)
+        d2 = legder(coeff, 2)
+        values[:, j] = legval(xi, coeff)
+        first[:, j] = 2.0 * legval(xi, d1)
+        second[:, j] = 4.0 * legval(xi, d2)
+        endpoint_values[j] = legval(-1.0, coeff)
+        endpoint_first[j] = 2.0 * legval(-1.0, d1)
+    return values, first, second, endpoint_values, endpoint_first
+
+
+def _integrate(left, right, weights):
+    return left.T @ (weights[:, None] * right)
+
+
+class DimensionlessCompliantRootBeam:
+    """Coupled axial/in-plane EB model with translational/rotational root springs.
+
+    Parameters
+    ----------
+    theta : [log(omega_b), hub_radius_ratio, alpha]
+        Same dimensionless parameterization as Stage 4A/4B.
+    root_axial_ratio : k_u L/(E A)
+        Dimensionless axial root spring stiffness relative to axial beam
+        stiffness. Its contribution to the globally bending-scaled QEP is
+        alpha**2 * root_axial_ratio.
+    root_transverse_ratio : k_v L**3/(E I)
+        Dimensionless in-plane transverse root translation stiffness.
+    root_rotation_ratio : k_theta L/(E I)
+        Dimensionless in-plane root rotation stiffness.
+    root_loss_time : omega_b*c_i/k_i
+        Common dimensionless Kelvin-Voigt support relaxation time. The
+        dimensionless root damping matrix is root_loss_time * K_root.
+    """
+
+    def __init__(
+        self,
+        theta,
+        omega_bar: float,
+        order: int = 16,
+        root_axial_ratio: float = 1.0e3,
+        root_transverse_ratio: float = 1.0e3,
+        root_rotation_ratio: float = 1.0e3,
+        root_loss_time: float = 0.0,
+    ):
+        self.parameters = DimensionlessParameterization.from_vector(theta)
+        self.parameters.validate()
+        self.omega_bar = float(omega_bar)
+        self.order = int(order)
+        self.root_axial_ratio = float(root_axial_ratio)
+        self.root_transverse_ratio = float(root_transverse_ratio)
+        self.root_rotation_ratio = float(root_rotation_ratio)
+        self.root_loss_time = float(root_loss_time)
+        if not np.isfinite(self.omega_bar) or self.omega_bar < 0:
+            raise ValueError("omega_bar must be finite and nonnegative")
+        if self.order < 4:
+            raise ValueError("order must be at least 4")
+        stiffnesses = (
+            self.root_axial_ratio,
+            self.root_transverse_ratio,
+            self.root_rotation_ratio,
+        )
+        if any(not np.isfinite(value) or value <= 0 for value in stiffnesses):
+            raise ValueError("all root spring stiffness ratios must be positive")
+        if not np.isfinite(self.root_loss_time) or self.root_loss_time < 0:
+            raise ValueError("root_loss_time must be finite and nonnegative")
+
+        xi, wi = leggauss(max(80, 4 * self.order + 24))
+        self.s = 0.5 * (xi + 1.0)
+        self.weights = 0.5 * wi
+        (
+            self.u, self.u_xi, _,
+            self.u_root, _,
+        ) = _free_legendre_basis(self.order, xi)
+        (
+            self.v, self.v_xi, self.v_xixi,
+            self.v_root, self.v_slope_root,
+        ) = _free_legendre_basis(self.order, xi)
+        self.tension_shape = (
+            self.parameters.hub_radius_ratio * (1.0 - self.s)
+            + 0.5 * (1.0 - self.s**2)
+        )
+
+    def matrices(self):
+        """Return M, C_gyro, C_root, K, K_elastic and K_root matrices."""
+        alpha = self.parameters.alpha
+        om = self.omega_bar
+        w = self.weights
+        n = self.order
+
+        Mu = _integrate(self.u, self.u, w)
+        Mv = _integrate(self.v, self.v, w)
+        M = np.block([
+            [Mu, np.zeros_like(Mu)],
+            [np.zeros_like(Mv), Mv],
+        ])
+
+        Cuv = -2.0 * om * _integrate(self.u, self.v, w)
+        Cgyro = np.block([
+            [np.zeros_like(Mu), Cuv],
+            [-Cuv.T, np.zeros_like(Mv)],
+        ])
+
+        Ku_elastic = alpha**2 * _integrate(self.u_xi, self.u_xi, w)
+        Kv_elastic = _integrate(self.v_xixi, self.v_xixi, w)
+        Kbeam_elastic = np.block([
+            [Ku_elastic, np.zeros_like(Ku_elastic)],
+            [np.zeros_like(Kv_elastic), Kv_elastic],
+        ])
+
+        Ku_geo = -om**2 * Mu
+        Kv_geo = (
+            om**2 * _integrate(
+                self.v_xi, self.v_xi, w * self.tension_shape
+            )
+            - om**2 * Mv
+        )
+        Kgeo = np.block([
+            [Ku_geo, np.zeros_like(Ku_geo)],
+            [np.zeros_like(Kv_geo), Kv_geo],
+        ])
+
+        Kroot_u = alpha**2 * self.root_axial_ratio * np.outer(
+            self.u_root, self.u_root
+        )
+        Kroot_v = (
+            self.root_transverse_ratio * np.outer(self.v_root, self.v_root)
+            + self.root_rotation_ratio * np.outer(
+                self.v_slope_root, self.v_slope_root
+            )
+        )
+        Kroot = np.block([
+            [Kroot_u, np.zeros_like(Kroot_u)],
+            [np.zeros_like(Kroot_v), Kroot_v],
+        ])
+        K_elastic = Kbeam_elastic + Kroot
+        K = K_elastic + Kgeo
+        Croot = self.root_loss_time * Kroot
+        return {
+            "M": M,
+            "C_gyro": Cgyro,
+            "C_root": Croot,
+            "C": Cgyro + Croot,
+            "K": K,
+            "K_elastic": K_elastic,
+            "K_root": Kroot,
+            "K_geometric": Kgeo,
+        }
+
+    @staticmethod
+    def _state_pencil(M, C, K):
+        n = M.shape[0]
+        zero = np.zeros((n, n))
+        eye = np.eye(n)
+        return (
+            np.block([[zero, eye], [-K, -C]]),
+            np.block([[eye, zero], [zero, M]]),
+        )
+
+    def eigenpairs(self, n_modes: int = 6, stability_tolerance: float = 2e-7):
+        """Solve the damped gyroscopic QEP and return positive-imaginary roots."""
+        if n_modes < 1:
+            raise ValueError("n_modes must be positive")
+        matrices = self.matrices()
+        left, right = self._state_pencil(
+            matrices["M"], matrices["C"], matrices["K"]
+        )
+        values, vectors = eig(left, right, right=True)
+        positive = np.flatnonzero(
+            np.isfinite(values) & (values.imag > 1e-9)
+        )
+        positive = positive[np.argsort(values[positive].imag)][:n_modes]
+        if positive.size < n_modes:
+            raise RuntimeError("damped QEP returned too few positive-frequency modes")
+        roots = values[positive]
+        scaled_growth = roots.real / np.maximum(1.0, np.abs(roots))
+        if float(np.max(scaled_growth)) > stability_tolerance:
+            raise RuntimeError("compliant-root QEP has an unstable growing mode")
+        modes = vectors[:matrices["M"].shape[0], positive].copy()
+        modal_mass = np.real(
+            np.diag(modes.conj().T @ matrices["M"] @ modes)
+        )
+        if np.any(modal_mass <= 0):
+            raise RuntimeError("damped QEP returned nonpositive modal mass")
+        modes /= np.sqrt(modal_mass)[None, :]
+        return {
+            "eigenvalues": roots,
+            "frequencies": roots.imag.copy(),
+            "decay_rates": -roots.real,
+            "damping_ratios": -roots.real / np.abs(roots),
+            "modes": modes,
+            "matrices": matrices,
+        }
