@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI validates fixed-physical-speed nuisance Jacobians and branch-aware observation alignment.
+# CI checks tolerance-safe fixed-speed target indexing and nuisance Jacobians.
 
 on:
   push:
