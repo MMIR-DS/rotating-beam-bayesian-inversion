@@ -375,26 +375,49 @@ The refined diagnostic used eight tracked modes and a dimensionless speed step o
 
 This is a numerical branch-identity result, not evidence that real sensors can observe or separate these modes. It also does not establish parameter identifiability.
 
-### First fixed-physical-speed nuisance FIM pilot
+### Fixed-physical-speed nuisance FIM and mode-shape pilot
 
-CI run [48106267662](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48106267662) passed the full test suite on Python 3.10, 3.11 and 3.12 and ran the numerical pilot on Python 3.12. Artifact ID: 16185989970.
+CI run [48107335984](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48107335984) passed the full test suite on Python 3.10, 3.11 and 3.12 and ran the numerical diagnostics on Python 3.12. Artifact ID: 16189635547.
 
-The pilot used two illustrative cases (\(\alpha=31.6,70\), hub ratio0.1), root stiffness ratios \(\kappa_u=\kappa_v=\kappa_\theta=1000\), common physical support relaxation time \(t_r=10^{-3}\) s, eight tracked modes, clamped-reference order10, and five baseline dimensionless speed points \((0,0.5,1,2,3)\). Parameter coordinates were \((\log\omega_b,\bar a,\alpha,\log\kappa_u,\log\kappa_v,\log\kappa_\theta,\log t_r)\). The perturbations were evaluated at fixed physical speeds, recomputing dimensionless speeds for each parameter set.
+The pilot used two illustrative cases (\(\alpha=31.6,70\), hub ratio0.1), root stiffness ratios \(\kappa_u=\kappa_v=\kappa_\theta=1000\), common physical support relaxation time \(t_r=10^{-3}\) s, order10, eight tracked modes, and five baseline dimensionless speed points \((0,0.5,1,2,3)\). Seven local parameters were considered: \((\log\omega_b,\bar a,\alpha,\log\kappa_u,\log\kappa_v,\log\kappa_\theta,\log t_r)\). All perturbations were evaluated at fixed physical speeds, with dimensionless target speeds recomputed for each parameter set.
 
-Noise scenarios were relative damped-frequency noise \(10^{-3}\) and absolute modal damping-ratio noise \(10^{-3}\). Parameter scales were \((0.01,0.01,0.01\alpha,0.1,0.1,0.1,0.1)\). These are local comparison scales and assumed noise, not priors or calibrated measurement errors.
+Observation scenarios:
+- Damped-frequency noise: relative \(10^{-3}\).
+- Modal damping-ratio noise: absolute \(10^{-3}\).
+- Normalized complex mode-shape noise: absolute \(10^{-3}\).
+- Parameter comparison scales: \((0.01,0.01,0.01\alpha,0.1,0.1,0.1,0.1)\).
 
-- Out-of-plane frequency-only and damping-only observations had formal rank5, as expected because they do not depend on \(\alpha\) or the axial root stiffness \(\kappa_u\).
-- Coupled frequency-only observations had formal rank7, but identifiable-subspace condition numbers were 24,854 (\(\alpha=31.6\)) and 6,145 (\(\alpha=70\)).
-- Combined frequency-only observations had rank7, with condition numbers 34,649 and 8,122.
-- Combining damped frequencies and modal damping ratios improved the rank7 condition numbers to 3,160 and 1,511, respectively. The corrected combined log-pseudodeterminants were 22.84 and 24.32.
-- The strongest remaining correlation was between \(\alpha\) and \(\log\kappa_u\): approximately -0.988 for \(\alpha=31.6\) and -0.947 for \(\alpha=70\). Correlations between \(\log\omega_b\) and \(\log\kappa_\theta\) / \(\log\kappa_v\) were approximately -0.785 / -0.763.
-- Branch-tracked and frequency-sorted Jacobians were identical for the selected five target speeds. This does not establish equivalence near all crossings; the current design includes only one target at the end of the observed frequency-order exchange interval.
-- Both branch-tracked and frequency-sorted combined FIMs passed additivity checks: the combined FIM equalled the sum of the frequency-only and damping-only FIMs to relative error below \(6\times10^{-16}\).
+The shape operator uses idealized point displacements at \(x/L=(0.25,0.5,0.75,0.9)\), normalized by each modal component's spatial \(L^2\) norm over 401 points. Real and imaginary components are included. Coupled branches are classified at zero speed by axial/bending mass participation; mixed branches are omitted from this simple channel model. Out-of-plane branches use the flapwise displacement component. Mode phases are aligned to the baseline zero-speed branch.
 
-**Correction note:** an earlier combined-observation FIM pass applied the damping noise level to frequency rows as well. Those combined FIM values were invalid and have been superseded. The current implementation has explicit mixed-noise handling and regression tests for Jacobian and FIM additivity.
+**Frequency and damping results**
 
-Interpretation: adding damping-ratio observations materially improves local conditioning under the assumed noise model, but the near-collinearity of \(\alpha\) and axial root stiffness remains severe. Formal rank7 is not sufficient evidence of practical identifiability. Out-of-plane data cannot resolve the axial parameter pair. This is a local linear FIM exercise, not a posterior or experimental validation.
+- Out-of-plane frequency-only and damping-only observations have formal rank5, because they do not depend on \(\alpha\) or axial root stiffness \(\kappa_u\).
+- Coupled frequency-only observations have rank7 but condition numbers 24,854 (\(\alpha=31.6\)) and 6,145 (\(\alpha=70\)).
+- Combined damped-frequency and damping-ratio observations have rank7 with condition numbers 3,160 and 1,511.
+- Without shape data, the strongest parameter correlation is between \(\alpha\) and \(\log\kappa_u\): -0.988 and -0.947.
 
-Next: add normalized mode-shape observations to the compliant-root model and compare shape-only, damped-frequency-only, damping-only and combined measurement sets. Then test finite-difference step convergence and sensor/measurement assumptions before deciding whether any nuisance parameters need physical calibration or informative priors. Bayesian sampling remains deferred.
+**Mode-shape and combined results**
 
-Implementation: reference/compliant_root_rotating_beam.py, reference/compliant_root_mode_tracking.py, reference/compliant_root_inverse.py, analysis/run_compliant_root_damping_checks.py, analysis/run_compliant_root_branch_tracking.py, analysis/run_compliant_root_nuisance_fim.py, tests/test_compliant_root_rotating_beam.py, tests/test_compliant_root_mode_tracking.py, tests/test_compliant_root_inverse.py, and .github/workflows/compliant-root-damping.yml. Validated FIM CI run 48106267662 passed all three Python versions; artifact ID 16185989970. Draft PR #4 remains open and unmerged.
+| Observation set | Rank (\(\alpha=31.6\)) | Condition (\(\alpha=31.6\)) | Rank (\(\alpha=70\)) | Condition (\(\alpha=70\)) |
+|---|---:|---:|---:|---:|
+| Coupled shape only | 7 | 840 | 7 | 5,965 |
+| Out-of-plane shape only | 5 | 1,017 | 5 | 1,017 |
+| Combined shape only | 7 | 901 | 7 | 7,456 |
+| Combined frequency + shape | 7 | 408 | 7 | 422 |
+| Combined frequency + damping + shape | 7 | 408 | 7 | 421 |
+
+Adding normalized shape observations substantially improved the local conditioning under these idealized assumptions. The \(\alpha\)–\(\log\kappa_u\) correlation fell to approximately -0.337 (\(\alpha=31.6\)) and -0.329 (\(\alpha=70\)) for frequency-plus-shape observations. Shape-only observations still had a strong \(\log\omega_b\)–\(\log t_r\) correlation (-0.972 and -0.982), so the combined measurement sets are more informative than shape-only.
+
+Branch-tracked and frequency-sorted Jacobians were identical for the selected five target speeds. This is design-specific and does not establish equivalence near all crossings. The baseline and perturbed branch tracking remained strong (minimum transition MAC about0.999995; minimum zero-speed parameter-match MAC about0.9999999).
+
+All Jacobian/FIM additivity checks passed: combined frequency+damping, frequency+shape, damping+shape and frequency+damping+shape FIMs equal the sums of their component FIMs to relative errors below \(6\times10^{-16}\).
+
+**Correction and limitations**
+
+An earlier combined-observation FIM pass mistakenly assigned the damping noise level to frequency rows; those combined FIM values were invalid and are superseded. The corrected mixed-noise implementation has regression tests for Jacobian and FIM additivity.
+
+These are local linear FIM results under illustrative noise and parameter scales, not posterior uncertainty or experimental validation. The point-shape operator does not include sensor transfer functions, spatial averaging, sensor orientation/cross-axis sensitivity, excitation/observability, correlated noise or calibration. The assumed support model is isotropic in transverse/rotational stiffness with one common relaxation time. Formal rank7 does not imply a well-calibrated posterior or practical observability.
+
+Next: test finite-difference step convergence, vary sensor positions and shape-noise/covariance assumptions, and add realistic sensor observation operators before Bayesian inversion. The strong \(\alpha\)–axial-support correlation without shapes should remain a central model-identifiability caveat. Bayesian sampling remains deferred.
+
+Implementation: reference/compliant_root_rotating_beam.py, reference/compliant_root_mode_tracking.py, reference/compliant_root_inverse.py, analysis/run_compliant_root_damping_checks.py, analysis/run_compliant_root_branch_tracking.py, analysis/run_compliant_root_nuisance_fim.py, tests/test_compliant_root_rotating_beam.py, tests/test_compliant_root_mode_tracking.py, tests/test_compliant_root_inverse.py, and .github/workflows/compliant-root-damping.yml. Validated shape/FIM CI run 48107335984 passed all three Python versions; artifact ID 16189635547. Draft PR #4 remains open and unmerged.
