@@ -28,6 +28,9 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         np.log(1e-3),
     ])
     speed_design = (0.0, 0.5, 1.0, 2.0, max_speed)
+    base_steps = np.array([
+        1e-4, 1e-4, 1e-3 * alpha, 1e-3, 1e-3, 1e-3, 1e-3,
+    ])
     result = compliant_root_fixed_physical_jacobians(
         psi,
         baseline_dimensionless_speeds=speed_design,
@@ -35,9 +38,33 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         n_modes=n_modes,
         tracking_step=tracking_step,
         minimum_mac=0.5,
+        finite_difference_steps=base_steps,
         relative_frequency_noise=1e-3,
         absolute_damping_ratio_noise=1e-3,
+        absolute_shape_noise=1e-3,
     )
+    doubled = compliant_root_fixed_physical_jacobians(
+        psi,
+        baseline_dimensionless_speeds=speed_design,
+        order=order,
+        n_modes=n_modes,
+        tracking_step=tracking_step,
+        minimum_mac=0.5,
+        finite_difference_steps=2.0 * base_steps,
+        relative_frequency_noise=1e-3,
+        absolute_damping_ratio_noise=1e-3,
+        absolute_shape_noise=1e-3,
+    )
+    step_sensitivity = {}
+    for observation_name, jacobian in result["jacobians"].items():
+        coarse_jacobian = doubled["jacobians"][observation_name]
+        column_relative = np.linalg.norm(coarse_jacobian - jacobian, axis=0) / np.maximum(
+            np.linalg.norm(jacobian, axis=0), 1e-12
+        )
+        step_sensitivity[observation_name] = {
+            "relative_change_by_parameter": column_relative.tolist(),
+            "maximum_relative_change": float(np.max(column_relative)),
+        }
     summaries = {}
     for name, metrics in result["fim_metrics"].items():
         summaries[name] = {
@@ -65,6 +92,8 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         },
         "sensor_positions_x_over_L": [0.25, 0.5, 0.75, 0.9],
         "fim_summaries": summaries,
+        "finite_difference_step_sensitivity_2h_vs_h": step_sensitivity,
+        "doubled_step_diagnostics": doubled["diagnostics"],
         "diagnostics": result["diagnostics"],
     }
 
