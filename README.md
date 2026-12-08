@@ -9,8 +9,8 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 1 — Recover reported mathematical formulation | Complete |
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
-| Stage 3E — Independent discretization and model-form assessment | In progress; dimensionless, Southwell and mode-veering checks added |
-| Stage 4 — Multi-speed parameter identifiability | Not started |
+| Stage 3E — Independent discretization and model-form assessment | Complete for illustrative reconstructed Euler–Bernoulli numerical checks; no physical validation |
+| Stage 4A — Dimensionless forward observations and Jacobian checks | Initial layer implemented; speed-design and discretization-bias studies pending |
 | Stage 5 — Bayesian inverse identification | Deferred |
 | Stage 6 — Research synthesis and publication | Not started |
 
@@ -31,7 +31,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `reference/spectral_galerkin_reference.py` — independent Legendre/Jacobi spectral-Galerkin discretizations assembled from the weak forms.
 - `reference/dimensionless_rotating_beam.py` — dimensionless spectral formulation using reference frequency sqrt(EI/(rho*A*L^4)), coordinate x/L and time scaled by that frequency.
 - `reference/southwell.py` — low-speed Southwell coefficient extraction with mass-weighted MAC mode tracking and controlled coupled/uncoupled model variants.
-- `reference/coupled_mode_sweep.py` — dimensionless QEP modal extraction, mass-weighted MAC tracking and axial/bending polarization through operating-speed sweeps.
+- `reference/coupled_mode_sweep.py` — dimensionless QEP modal extraction, mass-weighted MAC tracking and axial/bending polarization through operating-speed sweeps.\n- `reference/identifiability.py` — dimensionless frequency observations, parameter Jacobians and relative-noise Fisher information for Stage 4A.
 - `reference/timoshenko_spectral_reference.py` — simplified out-of-plane Timoshenko model-form probe; not a complete rotating coupled Timoshenko rotor model.
 - `reference/mode_tracking.py` — complex MAC, global assignment, phase alignment and common-grid mode interpolation.
 - `analysis/run_mode_sweep.py` — operating-speed tracking diagnostics and h-refinement comparisons.
@@ -191,3 +191,47 @@ The p-refinement and conditioning scripts compare Legendre and Jacobi bases by d
 - Do not generate and identify synthetic observations using the same discretization and assumptions without an independent reference (avoid the inverse crime).
 - Test parameter identifiability across rotation speeds and mode selections before choosing Bayesian inversion parameters.
 - Add PINNs, DeepONets, Gaussian processes or other advanced methods only when a demonstrated research question justifies them.
+
+
+## Stage 4A — dimensionless frequency observations and Jacobian checks
+
+The first Stage 4A implementation uses the parameter vector
+
+$$
+\\theta=(\\log\\omega_b,\\bar a,\\alpha),\\qquad
+\\omega_b=\\sqrt{\\frac{EI}{\\rho A L^4}},\\quad
+\\bar a=\\frac{a}{L},\\quad
+\\alpha=\\sqrt{\\frac{AL^2}{I}}.
+$$
+
+The numerical realization sets \\(I=AL^2/\\alpha^2\\) and chooses \\(E\\) to obtain the requested \\(\\omega_b\\). This is a coordinate parameterization, not an attempt to identify E and rho separately.
+
+The reference/identifiability.py module provides flapwise-only, coupled axial/in-plane and combined physical-frequency observations at fixed dimensionless speeds. The coupled subsystem uses the mass-whitened QEP. Central differences are used for hub ratio and alpha. At fixed dimensionless speed, the exact scale identity
+
+$$
+\\frac{\\partial f}{\\partial\\log\\omega_b}=f
+$$
+
+is used for the log-frequency-scale Jacobian column, avoiding finite-difference contamination by eigensolver noise. The Fisher-information helper currently assumes independent relative-frequency noise, \\(\\sigma_i=\\sigma_{\\rm rel}f_i\\).
+
+### Initial structural-hypothesis checks
+
+CI run 134 passed the complete workflow on Python 3.10, 3.11 and 3.12, including 107 pytest tests and the new Stage 4A Jacobian diagnostic. The diagnostic covered 18 combinations: \\(\\alpha\\in\\{31.6,70\\}\\), \\(\\bar a\\in\\{0.05,0.1,0.25\\}\\), and three observation subsets. It used polynomial order 16, six modes per subsystem, and dimensionless speeds \\(\\{0,0.5,1,2,3.13\\}\\). Assumed relative-noise scenarios were \\(10^{-4},10^{-3},10^{-2}\\).
+
+Across all three Python environments:
+- The flapwise-only alpha Jacobian column was exactly zero in the stored numerical output. The corresponding flapwise Fisher information has rank 2, as expected for three parameters with no alpha information.
+- The coupled-subsystem alpha relative-sensitivity RMS ranged from approximately 0.4079 to 0.5761 across the six alpha/hub configurations. The coupled Fisher information had rank 3 in all tested cases.
+- The combined observation set also had rank 3. It adds the independent flapwise information while retaining the coupled subsystem's alpha sensitivity.
+- The analytic log-omega derivative matched the frequency vector exactly in the diagnostic output.
+- Cross-environment differences in the reported minimum coupled alpha relative-sensitivity RMS were below 6e-6.
+
+These checks support the structural hypothesis for this recovered model and these tested parameter points. They do not yet identify the most informative speed design. The noise sweep is scenario analysis only; with a single common relative-noise multiplier, the Fisher matrix scales as \\(1/\\sigma_{\\rm rel}^2\\), while its normalized geometry and condition structure do not change.
+
+### Interpretation limits and next Stage 4A work
+
+- The speed set from zero to 3.13 is an initial illustrative sample, not a real machine operating envelope.
+- Frequencies are currently sorted by value at each speed. Explicit branch tracking and mode-shape observations are still needed before interpreting derivatives near modal crossings or veering.
+- FIM comparisons must standardize parameter increments explicitly because raw singular values depend on parameter units/scales.
+- Next: compare equal-count speed designs with maxima \\(\\bar\\Omega_{\\max}\\in\\{0.5,1,2,3,5\\}\\), always including zero; report standardized FIM singular spectra, identifiable combinations and parameter correlations for each observation subset and noise scenario.
+- Then quantify discretization-induced parameter bias using \\(\\delta\\theta_{\\rm mesh}\\approx J^+\\delta f_{\\rm mesh}\\), with matched FEM mesh observations and verified modal correspondence.
+- Bayesian sampling remains deferred.
