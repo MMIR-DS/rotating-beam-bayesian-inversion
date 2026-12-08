@@ -1,4 +1,5 @@
 name: Compliant Root and Damping Model
+# Numerical sweep includes the high-stiffness clamped-limit checks.
 
 on:
   push:
