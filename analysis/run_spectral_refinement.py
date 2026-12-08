@@ -59,13 +59,29 @@ def subsystem_data(kind, omega, order, n_modes, parameters, grid):
 
 
 def compare_orders(kind, omega, orders, n_modes, parameters, grid):
-    """Compare each enriched order with its immediate lower-order predecessor."""
+    """Compare valid orders and explicitly record rejected numerical solves."""
     rows = []
     previous = None
     for order in orders:
-        current = subsystem_data(
-            kind, omega, order, n_modes, parameters, grid
-        )
+        try:
+            current = subsystem_data(
+                kind, omega, order, n_modes, parameters, grid
+            )
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            rows.append({
+                "subsystem": kind,
+                "omega_rad_s": float(omega),
+                "lower_order": previous[0] if previous is not None else "",
+                "higher_order": int(order),
+                "reference_mode": "",
+                "matched_higher_order_mode": "",
+                "relative_frequency_change": "",
+                "displacement_shape_mac": "",
+                "status": "solver_rejected",
+                "failure_reason": f"{type(exc).__name__}: {exc}",
+            })
+            continue
+
         if previous is not None:
             prev_order, prev_freq, prev_shapes = previous
             freq, shapes = current
@@ -86,10 +102,11 @@ def compare_orders(kind, omega, orders, n_modes, parameters, grid):
                         abs(freq[matched] - prev_freq[mode]) / abs(freq[matched])
                     ),
                     "displacement_shape_mac": float(mac[mode, matched]),
+                    "status": "compared",
+                    "failure_reason": "",
                 })
         previous = (order, current[0], current[1])
     return rows
-
 
 def write_csv(path, rows):
     if not rows:
@@ -110,39 +127,53 @@ def run_study(orders, speeds, n_modes, parameters, grid):
     summary = {}
     for kind in ("coupled", "out_of_plane"):
         subset = [row for row in rows if row["subsystem"] == kind]
-        worst = max(subset, key=lambda row: row["relative_frequency_change"])
-        summary[kind] = {
-            "comparisons": len(subset),
-            "maximum_relative_frequency_change": worst["relative_frequency_change"],
-            "worst_case": {
-                "omega_rad_s": worst["omega_rad_s"],
-                "lower_order": worst["lower_order"],
-                "higher_order": worst["higher_order"],
-                "reference_mode": worst["reference_mode"],
-                "matched_higher_order_mode": worst["matched_higher_order_mode"],
-            },
-            "minimum_displacement_shape_mac": min(
-                row["displacement_shape_mac"] for row in subset
-            ),
-            "maximum_relative_frequency_change_by_order_pair": {
-                f'{lo}_to_{hi}': max(
-                    row["relative_frequency_change"] for row in subset
-                    if row["lower_order"] == lo and row["higher_order"] == hi
-                )
-                for lo, hi in sorted({
-                    (row["lower_order"], row["higher_order"]) for row in subset
-                })
-            },
-            "maximum_relative_frequency_change_by_speed": {
-                str(speed): max(
-                    row["relative_frequency_change"] for row in subset
-                    if row["omega_rad_s"] == speed
-                )
-                for speed in sorted({row["omega_rad_s"] for row in subset})
-            },
+        valid = [row for row in subset if row["status"] == "compared"]
+        failures = [row for row in subset if row["status"] == "solver_rejected"]
+        item = {
+            "comparisons": len(valid),
+            "solver_rejections": len(failures),
+            "rejected_cases": [
+                {
+                    "omega_rad_s": row["omega_rad_s"],
+                    "order": row["higher_order"],
+                    "reason": row["failure_reason"],
+                }
+                for row in failures
+            ],
         }
+        if valid:
+            worst = max(valid, key=lambda row: row["relative_frequency_change"])
+            item.update({
+                "maximum_relative_frequency_change": worst["relative_frequency_change"],
+                "worst_case": {
+                    "omega_rad_s": worst["omega_rad_s"],
+                    "lower_order": worst["lower_order"],
+                    "higher_order": worst["higher_order"],
+                    "reference_mode": worst["reference_mode"],
+                    "matched_higher_order_mode": worst["matched_higher_order_mode"],
+                },
+                "minimum_displacement_shape_mac": min(
+                    row["displacement_shape_mac"] for row in valid
+                ),
+                "maximum_relative_frequency_change_by_order_pair": {
+                    f'{lo}_to_{hi}': max(
+                        row["relative_frequency_change"] for row in valid
+                        if row["lower_order"] == lo and row["higher_order"] == hi
+                    )
+                    for lo, hi in sorted({
+                        (row["lower_order"], row["higher_order"]) for row in valid
+                    })
+                },
+                "maximum_relative_frequency_change_by_speed": {
+                    str(speed): max(
+                        row["relative_frequency_change"] for row in valid
+                        if row["omega_rad_s"] == speed
+                    )
+                    for speed in sorted({row["omega_rad_s"] for row in valid})
+                },
+            })
+        summary[kind] = item
     return rows, summary
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
