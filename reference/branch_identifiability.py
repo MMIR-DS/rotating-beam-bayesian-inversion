@@ -56,7 +56,10 @@ def track_coupled_branches(
     """Track coupled modal branches from zero speed on a shared spectral basis.
 
     Returns frequencies in persistent branch order, coefficient-space modes,
-    the raw frequency-order index for each branch, and transition MAC scores.
+    the raw frequency-order index for each branch, transition MAC scores, and
+    row-wise assignment margins. A margin is the assigned MAC minus the best
+    alternative in that row; it can be negative when the global Hungarian
+    optimum sacrifices a row-local maximum to preserve one-to-one assignment.
     """
     speeds = np.asarray(speed_grid, dtype=float)
     if (
