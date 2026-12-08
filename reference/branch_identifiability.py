@@ -252,6 +252,7 @@ def branch_aware_jacobian(
     diagnostics = {
         "target_axial_mass_fraction": axial_fraction.tolist(),
         "target_bending_mass_fraction": bending_fraction.tolist(),
+        "target_transition_mac": baseline_tracks["transition_mac"][target_indices].tolist(),
         "zero_speed_axial_mass_fraction": axial_fraction[0].tolist(),
         "zero_speed_bending_mass_fraction": bending_fraction[0].tolist(),
         "minimum_baseline_transition_mac": float(
