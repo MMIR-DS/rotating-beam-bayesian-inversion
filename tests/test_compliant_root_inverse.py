@@ -68,6 +68,7 @@ def test_compliant_root_fixed_physical_frequency_and_damping_jacobians():
     assert result["diagnostics"]["minimum_parameter_match_mac"] >= 0.5
     assert result["diagnostics"]["minimum_perturbed_transition_mac"] >= 0.5
     assert result["diagnostics"]["combined_jacobian_stack_relative_error"] < 1e-12
+    assert result["diagnostics"]["combined_fim_stack_relative_error"] < 1e-12
 
 
 def test_fixed_physical_tracking_grid_deduplicates_floating_point_targets():
