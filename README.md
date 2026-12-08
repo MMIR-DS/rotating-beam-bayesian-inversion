@@ -40,7 +40,8 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, eigenvalue sensitivity and quadrature-frequency sensitivity diagnostics.
 - `analysis/run_dimensionless_quadrature_checks.py` — matrix-level comparison of p+3 and higher Gauss rules, plus a scaled dimensional/dimensionless matrix equivalence check.
 - `analysis/run_southwell_checks.py` — multi-speed Southwell coefficient fits for flapwise, uncoupled chordwise, coupled chordwise and a controlled no-softening variant.
-- `analysis/run_dimensionless_veering.py` — high-speed coupled-mode tracking for the reconstructed baseline and a Yoo–Shin comparison configuration.
+- `analysis/run_dimensionless_veering.py` — high-speed coupled-mode tracking for the reconstructed baseline and a Yoo–Shin comparison configuration, including a targeted fine-sweep mode.
+- `analysis/run_dimensionless_fem_solver_diagnostics.py` — dimensional versus dimensionless Hermite-FEM generalized-QEP and state-space conditioning comparison under unchanged numerical gates.
 - `analysis/run_forward_uncertainty_checks.py` — structured perturbations of physical QEP matrices and FEM mesh/solver cross-checks.
 
 ## Dimensionless formulation
@@ -94,9 +95,27 @@ Two configurations were examined over dimensionless speed 0–30 in increments o
 - Reconstructed illustrative baseline: alpha=sqrt(A L²/I)=31.62, a/L=0.
 - Literature comparison setting: alpha=70, a/L=0.1, corresponding to the parameter labels used in Yoo and Shin (1998), *Vibration Analysis of Rotating Cantilever Beams*, DOI 10.1006/jsvi.1997.1469.
 
-For the alpha=70, a/L=0.1 comparison case, tracks 3 and 4 show a clear veering interaction: minimum relative frequency gap 0.01114 (1.11%) at dimensionless speed 23.5. The bending mass fractions exchange from approximately 0.868/0.241 at speed 23.0 to 0.242/0.872 at speed 24.0, while the two frequencies avoid crossing. This is close to the approximately 23.8 veering point discussed by Yoo and Shin. The reconstructed alpha=31.62, a/L=0 baseline shows no comparable tracks-3/4 veering through speed 30. All 61 points in both configurations passed the selected QEP real-part gate.
+For the alpha=70, a/L=0.1 comparison case, tracks 3 and 4 show a clear veering interaction. A targeted sweep of 491 points from dimensionless speed 0 to 24.5 in increments of 0.05 gives a minimum relative frequency gap of 0.0111416 (1.114%) at speed 23.50. The minimum transition MAC is 0.9970, indicating stable local branch tracking. The two modes exchange bending/axial character across the veering region while their frequencies avoid crossing. Yoo and Shin report the corresponding third/fourth-locus veering at approximately 23.8 for the same labelled comparison parameters (δ=0.1, α=70). The reconstructed result is close but not identical. The reconstructed alpha=31.62, a/L=0 baseline shows no comparable tracks-3/4 veering through speed 30.
 
-The match is qualitative corroboration, not proof of exact equation-level equivalence. A finer speed sweep around 23.5–24.0 is needed before quoting a more precise veering speed. The comparison parameters are not measured properties of the original apparatus.
+This is qualitative corroboration, not proof of exact equation-level equivalence: Yoo and Shin use a hybrid stretch variable and their own assumed-mode formulation, whereas this project reconstructs the supplied report's axial/in-plane weak forms. The comparison parameters are not measured properties of the original apparatus.
+
+
+## Dimensionless FEM solver-conditioning study
+
+The new diagnostic applies a consistent coordinate and time transformation to the Hermite FEM matrices before solving the coupled quadratic eigenvalue problem. For nodal DOFs [u, v, theta], the displacement transform uses D=diag(L,L,1,...) and the reference scales are rho*A*L^3 and omega_b=sqrt(EI/(rho*A*L^4)). It compares dimensional and dimensionless matrices with both the generalized-QEP pencil and the state-space linearization.
+
+The study covers 100, 250 and 500 rad/s, and 32, 64, 96 and 128 elements (12 cases per solver/scaling combination). The real-part, selected QEP residual and conjugate-pair gates remain at 1e-8; no gate was relaxed.
+
+| Solver | Matrix scaling | Python 3.10 accepted | Python 3.11 accepted | Python 3.12 accepted |
+|---|---|---:|---:|---:|
+| Generalized QEP | Dimensional | 8/12 | 6/12 | 6/12 |
+| Generalized QEP | Dimensionless | 12/12 | 12/12 | 12/12 |
+| State-space | Dimensional | 10/12 | 7/12 | 9/12 |
+| State-space | Dimensionless | 9/12 | 10/12 | 10/12 |
+
+The dimensionless generalized-QEP formulation passed all 12 cases in all three Python environments. Its worst accepted normalized real part was about 1.17e-14, worst selected QEP residual 4.48e-14, and worst conjugate-pair error 4.40e-16. By contrast, the state-space formulation remains sensitive at the finest meshes, with some real-part gate failures close to or above 1e-8; acceptance also varies by Python/SciPy environment. The dimensional generalized-QEP formulation rejects several 96/128-element cases.
+
+This supports the dimensionless generalized-QEP pencil as the current preferred high-resolution FEM reference candidate. It does not justify relaxing the state-space gate or declaring all solver formulations robust. Where both dimensionless solvers pass, their first-three-frequency relative differences remain below about 1.8e-7 across the tested environments.
 
 ## Current verification evidence
 
@@ -106,7 +125,7 @@ The match is qualitative corroboration, not proof of exact equation-level equiva
 - The out-of-plane spectral subsystem settles strongly after order 16 in the tested cases. Coupled mode 3 remains more sensitive to basis, order and solver coordinates.
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
 - Matrix-level quadrature differences are below 3.2e-13 across p=8,12,16,20, both bases and tested speeds.
-- GitHub Actions run 104 passed on Python 3.10, 3.11 and 3.12 with 93 tests per version. The dimensionless verification, Southwell benchmark, high-speed mode-veering sweep and existing forward-uncertainty checks all completed successfully. [Run 104](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48004574053).
+- GitHub Actions run 111 passed on Python 3.10, 3.11 and 3.12 with 95 tests per version. The refined 491-point mode-veering sweep, dimensionless FEM solver-conditioning diagnostics and existing forward-uncertainty checks all completed successfully. [Run 111](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48006350661).
 - The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
 
 ## Important interpretation limits
@@ -133,6 +152,8 @@ python analysis/run_spectral_conditioning.py --output results/spectral_condition
 python analysis/run_dimensionless_quadrature_checks.py --output results/dimensionless_quadrature
 python analysis/run_southwell_checks.py --output results/southwell
 python analysis/run_dimensionless_veering.py --output results/dimensionless_veering
+python analysis/run_dimensionless_veering.py --configuration benchmark --max-speed-ratio 24.5 --speed-step 0.05 --order 16 --modes 6 --output results/dimensionless_veering_refined
+python analysis/run_dimensionless_fem_solver_diagnostics.py --output results/dimensionless_fem_conditioning
 python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 ```
 
