@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI validates shape evaluation and mixed-noise frequency/damping/shape FIMs.
+# CI checks finite-difference step convergence for compliant-root nuisance and shape Jacobians.
 
 on:
   push:
