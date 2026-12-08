@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI verifies mixed-noise frequency, damping and shape FIM additivity.
+# CI validates shape evaluation and mixed-noise frequency/damping/shape FIMs.
 
 on:
   push:
