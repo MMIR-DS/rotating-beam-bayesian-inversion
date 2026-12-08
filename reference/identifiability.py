@@ -240,3 +240,78 @@ def fisher_information(
     sigma = relative_noise * f
     whitened = J / sigma[:, None]
     return whitened.T @ whitened, whitened
+
+
+
+def equal_count_speed_designs(
+    maximum_speeds=(0.5, 1.0, 2.0, 3.0, 5.0),
+    n_points: int = 5,
+) -> dict[float, np.ndarray]:
+    """Create equal-count dimensionless speed designs, each including zero."""
+    maxima = np.asarray(maximum_speeds, dtype=float)
+    if maxima.ndim != 1 or maxima.size == 0:
+        raise ValueError("maximum_speeds must be a non-empty one-dimensional sequence")
+    if np.any(~np.isfinite(maxima)) or np.any(maxima <= 0):
+        raise ValueError("maximum speeds must be finite and positive")
+    if len(np.unique(maxima)) != maxima.size:
+        raise ValueError("maximum speeds must be unique")
+    if n_points < 2:
+        raise ValueError("n_points must be at least two")
+    return {
+        float(maximum): np.linspace(0.0, float(maximum), int(n_points))
+        for maximum in maxima
+    }
+
+
+def standardized_fisher_metrics(
+    frequencies,
+    jacobian,
+    relative_noise: float,
+    parameter_scales,
+) -> dict:
+    """Compute FIM diagnostics in explicitly scaled local parameter coordinates.
+
+    If delta_theta = diag(parameter_scales) * delta_z, the standardized
+    whitened Jacobian is W J diag(parameter_scales). This makes the reported
+    singular spectrum interpretable relative to the declared local parameter
+    increments. It does not define a prior distribution.
+    """
+    fim, whitened = fisher_information(frequencies, jacobian, relative_noise)
+    scales = np.asarray(parameter_scales, dtype=float)
+    if scales.shape != (3,) or np.any(~np.isfinite(scales)) or np.any(scales <= 0):
+        raise ValueError("parameter_scales must contain three finite positive values")
+    standardized_jacobian = whitened * scales[None, :]
+    standardized_fim = standardized_jacobian.T @ standardized_jacobian
+    singular_values = np.linalg.svd(standardized_jacobian, compute_uv=False)
+    if singular_values.size == 0 or singular_values[0] == 0:
+        rank = 0
+    else:
+        tolerance = max(standardized_jacobian.shape) * np.finfo(float).eps * singular_values[0]
+        rank = int(np.count_nonzero(singular_values > tolerance))
+    positive = singular_values[:rank]
+    log_pseudodeterminant = (
+        float(2.0 * np.sum(np.log(positive))) if rank else float("-inf")
+    )
+    condition = (
+        float(positive[0] / positive[-1]) if rank > 1 else 1.0
+    )
+
+    correlation = None
+    standard_deviation_proxy = None
+    if rank == 3:
+        covariance = np.linalg.inv(standardized_fim)
+        standard_deviation_proxy = np.sqrt(np.diag(covariance))
+        denominator = np.outer(standard_deviation_proxy, standard_deviation_proxy)
+        correlation = covariance / denominator
+
+    return {
+        "fim": fim,
+        "standardized_fim": standardized_fim,
+        "singular_values": singular_values,
+        "rank": rank,
+        "log_pseudodeterminant": log_pseudodeterminant,
+        "condition_identifiable_subspace": condition,
+        "correlation_matrix": correlation,
+        "standard_deviation_proxy": standard_deviation_proxy,
+        "parameter_scales": scales,
+    }
