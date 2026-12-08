@@ -87,3 +87,48 @@ def test_combined_observation_order_is_reproducible():
                          coupled[i * 3:(i + 1) * 3]]) for i in range(2)]
     )
     np.testing.assert_allclose(combined, expected, rtol=2e-12, atol=2e-12)
+
+
+
+def test_equal_count_speed_designs_include_zero_and_each_maximum():
+    from reference.identifiability import equal_count_speed_designs
+
+    designs = equal_count_speed_designs()
+    assert list(designs) == [0.5, 1.0, 2.0, 3.0, 5.0]
+    for maximum, speeds in designs.items():
+        assert speeds.size == 5
+        assert speeds[0] == 0.0
+        assert speeds[-1] == maximum
+
+
+def test_standardized_fisher_metrics_report_rank_and_noise_scaling():
+    from reference.identifiability import standardized_fisher_metrics
+
+    frequencies = np.array([10.0, 20.0, 30.0, 40.0])
+    jacobian = np.array([
+        [10.0, 1.0, 0.2],
+        [20.0, 0.5, 0.3],
+        [30.0, 2.0, 0.1],
+        [40.0, 1.5, 0.4],
+    ])
+    scales = np.array([0.01, 0.01, 0.3])
+    low_noise = standardized_fisher_metrics(
+        frequencies, jacobian, 1e-3, scales
+    )
+    high_noise = standardized_fisher_metrics(
+        frequencies, jacobian, 1e-2, scales
+    )
+    assert low_noise["rank"] == 3
+    assert low_noise["correlation_matrix"].shape == (3, 3)
+    np.testing.assert_allclose(
+        low_noise["standardized_fim"],
+        100.0 * high_noise["standardized_fim"],
+        rtol=2e-12,
+        atol=2e-12,
+    )
+    np.testing.assert_allclose(
+        low_noise["singular_values"],
+        10.0 * high_noise["singular_values"],
+        rtol=2e-12,
+        atol=2e-12,
+    )
