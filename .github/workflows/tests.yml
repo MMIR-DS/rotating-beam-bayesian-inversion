@@ -53,6 +53,9 @@ jobs:
       - name: Run dimensionless quadrature verification
         run: python analysis/run_dimensionless_quadrature_checks.py --output results/dimensionless_quadrature
 
+      - name: Run Southwell coefficient checks
+        run: python analysis/run_southwell_checks.py --output results/southwell
+
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
