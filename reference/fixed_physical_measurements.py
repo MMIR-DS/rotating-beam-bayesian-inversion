@@ -7,17 +7,92 @@ This is a theoretical modal observation model, not a calibrated sensor model.
 from __future__ import annotations
 
 import numpy as np
+from scipy.linalg import eig
+from scipy.optimize import linear_sum_assignment
 
-from reference.branch_identifiability import (
-    _match_parameter_family,
-    track_coupled_branches,
-)
+from reference.branch_identifiability import _match_parameter_family
+from reference.dimensionless_rotating_beam import DimensionlessRotatingBeam
 from reference.identifiability import DimensionlessParameterization
+from reference.mode_tracking import align_mode_phase, modal_assurance_matrix
 from reference.measurement_operators import (
     align_parameter_tracks,
     evaluate_branch_shape_observations,
     shape_feature_vector,
 )
+
+
+def track_dimensionless_coupled_branches(
+    theta, speed_grid, order=16, n_modes=6, basis_family="legendre"
+):
+    """Track coupled modes from the dimensionless QEP to avoid scale conditioning.
+
+    Frequencies are returned in physical rad/s for compatibility with the
+    measurement operators. Modal coefficient vectors and mass matrix remain
+    dimensionless; the mass metric is consistent across omega_b perturbations.
+    """
+    parameters = DimensionlessParameterization.from_vector(theta)
+    parameters.validate()
+    speeds = np.asarray(speed_grid, dtype=float)
+    if (speeds.ndim != 1 or speeds.size < 2 or np.any(~np.isfinite(speeds))
+            or np.any(speeds < 0) or np.any(np.diff(speeds) <= 0)
+            or abs(float(speeds[0])) > 1e-12):
+        raise ValueError("speed_grid must increase strictly from zero")
+    frequency_rows, mode_rows, assignment_rows, mac_rows = [], [], [], []
+    previous_modes = previous_mass = None
+    for speed in speeds:
+        model = DimensionlessRotatingBeam(
+            omega=float(speed * parameters.omega_b),
+            order=order,
+            parameters=parameters.beam_parameters(),
+            basis_family=basis_family,
+        )
+        mass, damping, stiffness = model.coupled_matrices()
+        left, right = model._state_pencil(mass, damping, stiffness)
+        values, vectors = eig(left, right, right=True)
+        positive = np.flatnonzero(np.isfinite(values) & (values.imag > 1e-10))
+        positive = positive[np.argsort(values[positive].imag)][:n_modes]
+        if positive.size < n_modes:
+            raise RuntimeError("dimensionless QEP returned too few positive modes")
+        roots = values[positive]
+        scaled_real = np.abs(roots.real) / np.maximum(1.0, np.abs(roots))
+        if float(np.max(scaled_real)) > 2e-7:
+            raise RuntimeError("dimensionless QEP real-part gate failed")
+        raw_modes = vectors[:mass.shape[0], positive]
+        modal_mass = np.real(np.diag(raw_modes.conj().T @ mass @ raw_modes))
+        if np.any(modal_mass <= 0):
+            raise RuntimeError("dimensionless QEP returned nonpositive modal mass")
+        raw_modes = raw_modes / np.sqrt(modal_mass)[None, :]
+        raw_frequencies = roots.imag * parameters.omega_b
+        if previous_modes is None:
+            assignment = np.arange(n_modes, dtype=int)
+            tracked_modes = raw_modes.copy()
+            tracked_frequencies = raw_frequencies.copy()
+            scores = np.ones(n_modes)
+        else:
+            mac = modal_assurance_matrix(previous_modes, raw_modes, weight=previous_mass)
+            rows, columns = linear_sum_assignment(1.0 - mac)
+            assignment = np.empty(n_modes, dtype=int)
+            assignment[rows] = columns
+            scores = mac[np.arange(n_modes), assignment]
+            tracked_modes = raw_modes[:, assignment].copy()
+            for j in range(n_modes):
+                tracked_modes[:, j] = align_mode_phase(
+                    previous_modes[:, j], tracked_modes[:, j], weight=previous_mass
+                )
+            tracked_frequencies = raw_frequencies[assignment]
+        frequency_rows.append(tracked_frequencies)
+        mode_rows.append(tracked_modes)
+        assignment_rows.append(assignment)
+        mac_rows.append(scores)
+        previous_modes, previous_mass = tracked_modes, mass
+    return {
+        "speeds": speeds.copy(),
+        "frequencies": np.vstack(frequency_rows),
+        "modes": np.stack(mode_rows),
+        "raw_order_indices": np.vstack(assignment_rows),
+        "transition_mac": np.vstack(mac_rows),
+        "mass_matrix": previous_mass,
+    }
 
 
 def _tracking_grid(target_speeds, step):
@@ -116,7 +191,7 @@ def fixed_physical_measurement_jacobians(
 
     baseline_targets = _dimensionless_targets(x, physical_speeds)
     baseline_grid = _tracking_grid(baseline_targets, tracking_step)
-    baseline_tracks = track_coupled_branches(
+    baseline_tracks = track_dimensionless_coupled_branches(
         x, baseline_grid, order=order, n_modes=n_modes, basis_family="legendre"
     )
     if np.min(baseline_tracks["transition_mac"][1:]) < minimum_mac:
