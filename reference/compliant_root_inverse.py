@@ -161,7 +161,7 @@ def _evaluate_parameter_set(
         )
         if baseline_tracks is not None:
             aligned, min_match, min_margin = _align_candidate_tracks(
-                baseline_tracks[subsystem]["tracks"], tracks, minimum_mac
+                baseline_tracks["tracks"][subsystem]["tracks"], tracks, minimum_mac
             )
             tracks = aligned
             diagnostics["minimum_parameter_match_mac"] = min(
@@ -174,7 +174,7 @@ def _evaluate_parameter_set(
                 diagnostics["minimum_perturbed_transition_mac"],
                 float(np.min(tracks["transition_mac"][1:])),
             )
-            order_maps = baseline_tracks[subsystem]["order_maps"]
+            order_maps = baseline_tracks["tracks"][subsystem]["order_maps"]
         else:
             order_maps = None
 
