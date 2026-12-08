@@ -254,41 +254,60 @@ def main():
                     target_speeds.index(round(float(speed), 12))
                     for speed in speed_design
                 ]
-                for frequency_name, frequency_branches in branch_sets.items():
-                    frequency_rows = [
-                        position * args.modes + int(raw_order[position, branch])
+                for shape_name, shape_jacobian in shape_jacobians.items():
+                    shape_branches, _ = sets[shape_name]
+                    if not shape_branches:
+                        continue
+                    n_per_branch = len(target_speeds) * len(sensor_positions)
+                    shape_positions = np.concatenate([
+                        branch_index * n_per_branch +
+                        position * len(sensor_positions) +
+                        np.arange(len(sensor_positions))
+                        for branch_index in range(len(shape_branches))
                         for position in target_positions
-                        for branch in frequency_branches
-                    ]
-                    f = frequencies[frequency_rows]
-                    jf = frequency_jacobian[frequency_rows]
-                    jfw = jf / (args.frequency_noise * f[:, None])
-                    for shape_name, shape_jacobian in shape_jacobians.items():
-                        shape_branches, _ = sets[shape_name]
-                        if not shape_branches:
-                            continue
-                        shape_positions = np.concatenate([
-                            np.arange(
-                                position * len(shape_branches) * len(sensor_positions),
-                                (position + 1) * len(shape_branches) * len(sensor_positions),
-                            )
-                            for position in range(len(target_speeds))
-                        ])
-                        # Feature vector contains all target speeds; keep its real
-                        # and imaginary halves when forming the shape-only FIM.
-                        n_complex = shape_jacobian.shape[0] // 2
-                        shape_rows = np.concatenate((shape_positions,
-                                                      shape_positions + n_complex))
-                        js = shape_jacobian[shape_rows]
-                        jsw = js / args.shape_noise
-                        scales = np.array([0.01, 0.01, 0.01 * alpha])
+                    ])
+                    n_complex = shape_jacobian.shape[0] // 2
+                    shape_rows = np.concatenate((shape_positions, shape_positions + n_complex))
+                    js = shape_jacobian[shape_rows]
+                    jsw = js / args.shape_noise
+                    scales = np.array([0.01, 0.01, 0.01 * alpha])
+                    shape_metric = _metrics(jsw, scales)
+                    results.append({
+                        "alpha": alpha,
+                        "hub_radius_ratio": hub_ratio,
+                        "maximum_speed_ratio": float(maximum_speed),
+                        "frequency_subset": "not_used",
+                        "shape_subset": shape_name,
+                        "observation_type": "shape_only",
+                        "n_frequency_observations": 0,
+                        "n_shape_real_imag_observations": int(len(shape_rows)),
+                        "rank": shape_metric["rank"],
+                        "condition_identifiable_subspace": shape_metric["condition"],
+                        "log_pseudodeterminant": shape_metric["log_pseudodeterminant"],
+                        "singular_values": ";".join(f"{value:.12g}" for value in shape_metric["singular_values"]),
+                        "std_proxy_logomega": None,
+                        "std_proxy_hub": None,
+                        "std_proxy_alpha": None,
+                        "corr_logomega_alpha": None,
+                        "corr_hub_alpha": None,
+                        "hub_step_sensitivity_rel": step_sensitivity[shape_name]["hub"],
+                        "alpha_step_sensitivity_rel": step_sensitivity[shape_name]["alpha"],
+                        "minimum_selected_continuation_mac": float(np.min(baseline_tracks["transition_mac"][1:])),
+                    })
+                    for frequency_name, frequency_branches in branch_sets.items():
+                        frequency_rows = [
+                            position * args.modes + int(raw_order[position, branch])
+                            for position in target_positions
+                            for branch in frequency_branches
+                        ]
+                        f = frequencies[frequency_rows]
+                        jf = frequency_jacobian[frequency_rows]
+                        jfw = jf / (args.frequency_noise * f[:, None])
                         for observation_name, blocks in (
                             ("frequency_only", [jfw]),
-                            ("shape_only", [jsw]),
                             ("frequency_plus_shape", [jfw, jsw]),
                         ):
-                            whitened = np.vstack(blocks)
-                            metric = _metrics(whitened, scales)
+                            metric = _metrics(np.vstack(blocks), scales)
                             std = metric["standard_deviation_proxy"]
                             corr = metric["correlation_matrix"]
                             results.append({
@@ -299,37 +318,19 @@ def main():
                                 "shape_subset": shape_name,
                                 "observation_type": observation_name,
                                 "n_frequency_observations": int(len(frequency_rows)),
-                                "n_shape_real_imag_observations": int(len(shape_rows)),
+                                "n_shape_real_imag_observations": int(len(shape_rows)) if observation_name == "frequency_plus_shape" else 0,
                                 "rank": metric["rank"],
                                 "condition_identifiable_subspace": metric["condition"],
                                 "log_pseudodeterminant": metric["log_pseudodeterminant"],
-                                "singular_values": ";".join(
-                                    f"{value:.12g}" for value in metric["singular_values"]
-                                ),
-                                "std_proxy_logomega": (
-                                    float(std[0]) if std is not None else None
-                                ),
-                                "std_proxy_hub": (
-                                    float(std[1]) if std is not None else None
-                                ),
-                                "std_proxy_alpha": (
-                                    float(std[2]) if std is not None else None
-                                ),
-                                "corr_logomega_alpha": (
-                                    float(corr[0, 2]) if corr is not None else None
-                                ),
-                                "corr_hub_alpha": (
-                                    float(corr[1, 2]) if corr is not None else None
-                                ),
-                                "hub_step_sensitivity_rel": step_sensitivity[
-                                    shape_name
-                                ]["hub"],
-                                "alpha_step_sensitivity_rel": step_sensitivity[
-                                    shape_name
-                                ]["alpha"],
-                                "minimum_selected_continuation_mac": float(
-                                    np.min(baseline_tracks["transition_mac"][1:])
-                                ),
+                                "singular_values": ";".join(f"{value:.12g}" for value in metric["singular_values"]),
+                                "std_proxy_logomega": float(std[0]) if std is not None else None,
+                                "std_proxy_hub": float(std[1]) if std is not None else None,
+                                "std_proxy_alpha": float(std[2]) if std is not None else None,
+                                "corr_logomega_alpha": float(corr[0, 2]) if corr is not None else None,
+                                "corr_hub_alpha": float(corr[1, 2]) if corr is not None else None,
+                                "hub_step_sensitivity_rel": step_sensitivity[shape_name]["hub"],
+                                "alpha_step_sensitivity_rel": step_sensitivity[shape_name]["alpha"],
+                                "minimum_selected_continuation_mac": float(np.min(baseline_tracks["transition_mac"][1:])),
                             })
 
     output = Path(args.output)
