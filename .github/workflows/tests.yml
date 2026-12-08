@@ -83,6 +83,10 @@ jobs:
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
+      - name: Estimate Stage 4A FEM mesh-induced parameter bias
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
