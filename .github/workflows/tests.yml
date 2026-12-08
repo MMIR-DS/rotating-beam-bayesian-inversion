@@ -2,7 +2,7 @@ name: Reference FEM tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, stage4b-branch-aware-jacobians]
   pull_request:
     branches: [main]
   workflow_dispatch:
