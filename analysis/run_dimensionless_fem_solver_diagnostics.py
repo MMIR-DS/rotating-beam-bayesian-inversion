@@ -49,45 +49,32 @@ def _solve_qep(M, C, K, solver):
     if solver == "generalized-qep":
         A = np.block([[zero, eye], [-K, -C]])
         B = np.block([[eye, zero], [zero, M]])
-        values = eig(A, B, right=False)
+        values, vectors = eig(A, B, right=True)
     elif solver == "state-space":
         A = np.block([[zero, eye], [-np.linalg.solve(M, K), -np.linalg.solve(M, C)]])
-        values = eig(A, right=False)
+        values, vectors = eig(A, right=True)
     else:
         raise ValueError(f"unknown solver: {solver}")
 
-    finite = values[np.isfinite(values)]
+    finite_idx = np.flatnonzero(np.isfinite(values))
+    finite = values[finite_idx]
     if len(finite) != 2 * n:
         raise ValueError("unexpected non-finite or missing eigenvalues")
     scaled_real = np.abs(finite.real) / np.maximum(1.0, np.abs(finite))
-    scaled_imag = np.abs(finite.imag) / np.maximum(1.0, np.abs(finite))
+    positive_local = np.flatnonzero(finite.imag > 1e-8)
+    positive_local = positive_local[np.argsort(finite[positive_local].imag)]
+    if len(positive_local) < 3:
+        raise ValueError("fewer than three positive-frequency roots")
+
     pair_error = max(
         np.min(np.abs(finite - np.conjugate(root))) / max(1.0, abs(root))
         for root in finite
     )
-    positive = finite[finite.imag > 1e-8]
-    positive = positive[np.argsort(positive.imag)]
-    if len(positive) < 3:
-        raise ValueError("fewer than three positive-frequency roots")
-
     residuals = []
-    for root in positive[:3]:
-        # Recover a right eigenvector independently for a consistent residual.
-        if solver == "generalized-qep":
-            A = np.block([[zero, eye], [-K, -C]])
-            B = np.block([[eye, zero], [zero, M]])
-            _, vecs = eig(A, B, right=True)
-        else:
-            A = np.block([[zero, eye], [-np.linalg.solve(M, K), -np.linalg.solve(M, C)]])
-            _, vecs = eig(A, right=True)
-        idx = int(np.argmin(np.abs(_last_roots - root))) if False else None
-        # Re-solve with eigenvalues and vectors together, then match this root.
-        if solver == "generalized-qep":
-            vals2, vecs2 = eig(A, B, right=True)
-        else:
-            vals2, vecs2 = eig(A, right=True)
-        j = int(np.argmin(np.abs(vals2 - root)))
-        q = vecs2[:n, j]
+    for local_idx in positive_local[:3]:
+        root = finite[local_idx]
+        original_idx = finite_idx[local_idx]
+        q = vectors[:n, original_idx]
         residual = (root**2 * M + root * C + K) @ q
         denom = (
             abs(root)**2 * np.linalg.norm(M, 2)
@@ -102,7 +89,7 @@ def _solve_qep(M, C, K, solver):
         "max_scaled_real_part": float(np.max(scaled_real)),
         "max_selected_qep_residual": float(max(residuals)),
         "max_conjugate_pair_error": float(pair_error),
-        "n_positive_roots": int(len(positive)),
+        "n_positive_roots": int(len(positive_local)),
     }
     if diagnostics["max_scaled_real_part"] > 1e-8:
         raise ValueError(
@@ -119,9 +106,8 @@ def _solve_qep(M, C, K, solver):
             "conjugate-pair gate failed: "
             f"{diagnostics['max_conjugate_pair_error']:.3e}"
         )
-    diagnostics["frequencies"] = positive[:3].imag.tolist()
+    diagnostics["frequencies"] = finite[positive_local[:3]].imag.tolist()
     return diagnostics
-
 
 def run_case(omega, mesh, parameters):
     system = make_coupled(
