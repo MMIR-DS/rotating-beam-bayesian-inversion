@@ -42,6 +42,7 @@ def evaluate_branch_shape_observations(
     sensor_positions,
     order=16,
     n_modes=6,
+    tracks=None,
 ):
     """Evaluate normalized complex u/v shapes for persistent branches.
 
@@ -71,9 +72,10 @@ def evaluate_branch_shape_observations(
 
     parameters = DimensionlessParameterization.from_vector(theta)
     parameters.validate()
-    tracks = track_coupled_branches(
-        theta, grid, order=order, n_modes=n_modes, basis_family="legendre"
-    )
+    if tracks is None:
+        tracks = track_coupled_branches(
+            theta, grid, order=order, n_modes=n_modes, basis_family="legendre"
+        )
     dense_x = np.linspace(0.0, 1.0, 401)
     dense_values = np.empty((len(targets), len(dense_x), 2, n_modes), dtype=complex)
     sensor_values = np.empty((len(targets), len(x), 2, n_modes), dtype=complex)
