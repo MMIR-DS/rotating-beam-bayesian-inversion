@@ -71,7 +71,18 @@ $$
 \bar\omega^2=\bar\omega_0^2+S\bar\Omega^2.
 $$
 
-The workflow uses low-speed sweeps and mass-weighted MAC tracking. It reports four distinct cases: out-of-plane flapwise, in-plane bending with gyroscopic coupling suppressed, the recovered coupled in-plane formulation with the -Omega²M term, and a controlled variant without that term. The coefficients are configuration- and branch-specific. The classical uniform-cantilever flapwise coefficient is approximately 1.193; the uncoupled in-plane estimate with the -Omega²M contribution is approximately 0.193. Coupled coefficients must be compared with literature under matching hub-radius, slenderness and coupling assumptions.
+The workflow uses low-speed sweeps and mass-weighted MAC tracking. It reports four distinct cases: out-of-plane flapwise, in-plane bending with gyroscopic coupling suppressed, the recovered coupled in-plane formulation with the -Omega²M term, and a controlled variant without that term. The coefficients are configuration- and branch-specific.
+
+For the illustrative baseline (E=200 GPa, rho=7850 kg/m³, A=10⁻³ m², I=10⁻⁶ m⁴, L=1 m, a=0; slenderness 31.62), the low-speed fits at max dimensionless speed 0.05 give:
+
+| Branch | Southwell S |
+|---|---:|
+| Out-of-plane flapwise | 1.19333 |
+| In-plane bending, gyroscopic coupling suppressed | 0.19333 |
+| Coupled in-plane with -Omega²M | 0.17465 |
+| Coupled in-plane without -Omega²M | 1.17465 |
+
+The coefficients remain stable across fit windows 0.05, 0.1 and 0.2, Legendre/Jacobi bases and orders 16/20. The -Omega²M term changes the low-speed coefficient by approximately one. The classical uniform-cantilever flapwise benchmark is approximately 1.193. Coupled coefficients must be compared with literature under matching hub-radius, slenderness, mode and coupling assumptions; they are not universal constants.
 
 ## Current verification evidence
 
@@ -80,9 +91,9 @@ The workflow uses low-speed sweeps and mass-weighted MAC tracking. It reports fo
 - Baseline speed sweep: 51 speeds from 0 to 500 rad/s, first eight modes, illustrative a=0.
 - The out-of-plane spectral subsystem settles strongly after order 16 in the tested cases. Coupled mode 3 remains more sensitive to basis, order and solver coordinates.
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
-- GitHub Actions run 93 passed on Python 3.10, 3.11 and 3.12 with 90 tests per version. The matrix-level quadrature and scaled dimensional/dimensionless matrix checks passed; the maximum quadrature matrix difference was approximately 3.2e-13. [Run 93](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48003467221).
+- Matrix-level quadrature differences are below 3.2e-13 across p=8,12,16,20, both bases and tested speeds.
+- GitHub Actions run 98 passed on Python 3.10, 3.11 and 3.12 with 92 tests per version. The dimensionless verification, Southwell benchmark and existing forward-uncertainty checks all completed successfully. [Run 98](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48003974354).
 - The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
-- The Southwell benchmark workflow and its regression tests have just been added; their CI results are pending.
 
 ## Important interpretation limits
 
