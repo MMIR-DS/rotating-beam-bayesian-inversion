@@ -62,9 +62,9 @@ class DimensionlessCompliantRootBeam:
         Dimensionless in-plane transverse root translation stiffness.
     root_rotation_ratio : k_theta L/(E I)
         Dimensionless in-plane root rotation stiffness.
-    root_loss_time : omega_b*c_i/k_i
-        Common dimensionless Kelvin-Voigt support relaxation time. The
-        dimensionless root damping matrix is root_loss_time * K_root.
+    root_relaxation_time : omega_b*c_i/k_i
+        Common physical Kelvin-Voigt support relaxation time c_i/k_i in seconds.
+        The dimensionless root damping matrix is omega_b * root_relaxation_time * K_root.
     """
 
     def __init__(
@@ -75,7 +75,7 @@ class DimensionlessCompliantRootBeam:
         root_axial_ratio: float = 1.0e3,
         root_transverse_ratio: float = 1.0e3,
         root_rotation_ratio: float = 1.0e3,
-        root_loss_time: float = 0.0,
+        root_relaxation_time: float = 0.0,
     ):
         self.parameters = DimensionlessParameterization.from_vector(theta)
         self.parameters.validate()
@@ -84,7 +84,7 @@ class DimensionlessCompliantRootBeam:
         self.root_axial_ratio = float(root_axial_ratio)
         self.root_transverse_ratio = float(root_transverse_ratio)
         self.root_rotation_ratio = float(root_rotation_ratio)
-        self.root_loss_time = float(root_loss_time)
+        self.root_relaxation_time = float(root_relaxation_time)
         if not np.isfinite(self.omega_bar) or self.omega_bar < 0:
             raise ValueError("omega_bar must be finite and nonnegative")
         if self.order < 4:
@@ -96,8 +96,8 @@ class DimensionlessCompliantRootBeam:
         )
         if any(not np.isfinite(value) or value <= 0 for value in stiffnesses):
             raise ValueError("all root spring stiffness ratios must be positive")
-        if not np.isfinite(self.root_loss_time) or self.root_loss_time < 0:
-            raise ValueError("root_loss_time must be finite and nonnegative")
+        if not np.isfinite(self.root_relaxation_time) or self.root_relaxation_time < 0:
+            raise ValueError("root_relaxation_time must be finite and nonnegative")
 
         xi, wi = leggauss(max(80, 4 * self.order + 24))
         self.s = 0.5 * (xi + 1.0)
@@ -169,7 +169,7 @@ class DimensionlessCompliantRootBeam:
         ])
         K_elastic = Kbeam_elastic + Kroot
         K = K_elastic + Kgeo
-        Croot = self.root_loss_time * Kroot
+        Croot = self.parameters.omega_b * self.root_relaxation_time * Kroot
         return {
             "M": M,
             "C_gyro": Cgyro,
