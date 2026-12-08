@@ -50,6 +50,14 @@ def test_branch_aware_jacobian_matches_sorted_jacobian_away_from_reordering():
     assert np.isfinite(diagnostics["minimum_baseline_assignment_margin"])
     assert np.isfinite(diagnostics["minimum_parameter_assignment_margin"])
     assert np.isfinite(diagnostics["minimum_perturbed_assignment_margin"])
+    axial = np.asarray(diagnostics["target_axial_mass_fraction"])
+    bending = np.asarray(diagnostics["target_bending_mass_fraction"])
+    assert axial.shape == (len(speeds), 4)
+    assert bending.shape == (len(speeds), 4)
+    np.testing.assert_allclose(axial + bending, 1.0, rtol=1e-10, atol=1e-10)
+    assert np.asarray(diagnostics["target_transition_mac"]).shape == (len(speeds), 4)
+    assert np.all(np.isfinite(axial))
+    assert np.all(np.isfinite(bending))
 
 
 def test_branch_aware_jacobian_records_step_size_sensitivity():
