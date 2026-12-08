@@ -8,6 +8,7 @@ theoretical modal-shape observation model, not a calibrated sensor model.
 from __future__ import annotations
 
 import numpy as np
+from scipy.integrate import trapezoid
 
 from reference.branch_identifiability import (
     _mass_polarization,
@@ -91,16 +92,16 @@ def evaluate_branch_shape_observations(
         dense = model.evaluate_coupled_mode_coefficients(dense_x, coefficients)
         sampled = model.evaluate_coupled_mode_coefficients(x, coefficients)
         for component in range(2):
-            norms = np.sqrt(np.trapz(np.abs(dense[:, component, :])**2,
-                                     dense_x, axis=0))
+            norms = np.sqrt(trapezoid(np.abs(dense[:, component, :])**2,
+                                   dense_x, axis=0))
             valid = norms > 1e-12
             dense_values[row, :, component, :] = 0.0
             sensor_values[row, :, component, :] = 0.0
-            dense_values[row, :, component, valid] = (
-                dense[:, component, valid] / norms[None, valid]
+            dense_values[row, :, component, :][:, valid] = (
+                dense[:, component, :][:, valid] / norms[None, valid]
             )
-            sensor_values[row, :, component, valid] = (
-                sampled[:, component, valid] / norms[None, valid]
+            sensor_values[row, :, component, :][:, valid] = (
+                sampled[:, component, :][:, valid] / norms[None, valid]
             )
 
     axial_fraction, bending_fraction = _mass_polarization(
