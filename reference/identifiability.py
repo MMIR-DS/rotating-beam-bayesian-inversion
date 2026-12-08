@@ -1,0 +1,239 @@
+"""Dimensionless frequency observations and local identifiability sensitivities.
+
+Inferred coordinates: theta = [log(omega_b), hub_radius_ratio, alpha].
+Physical E, rho, A, I and L are only a numerical realization of these
+dimensionless coordinates; E and rho are not separately inferred.
+
+Observations are evaluated at fixed dimensionless speed Omega_bar. The
+coupled QEP uses mass whitening. The flapwise subsystem is evaluated
+independently and contains no axial displacement parameter alpha.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+
+from reference.dimensionless_rotating_beam import DimensionlessRotatingBeam
+from reference.spectral_galerkin_reference import (
+    BeamParameters,
+    SpectralGalerkinRotatingBeam,
+)
+
+Subsystem = Literal["flapwise", "coupled", "combined"]
+PARAMETER_NAMES = ("log_omega_b", "hub_radius_ratio", "alpha")
+
+
+@dataclass(frozen=True)
+class DimensionlessParameterization:
+    """Numerical realization of (omega_b, a/L, sqrt(A L^2/I))."""
+
+    log_omega_b: float
+    hub_radius_ratio: float
+    alpha: float
+    area: float = 1.0e-3
+    length: float = 1.0
+    density: float = 7850.0
+
+    def validate(self) -> None:
+        if not np.isfinite(self.log_omega_b):
+            raise ValueError("log_omega_b must be finite")
+        if not np.isfinite(self.hub_radius_ratio) or self.hub_radius_ratio <= 0:
+            raise ValueError("hub_radius_ratio must be finite and strictly positive")
+        if not np.isfinite(self.alpha) or self.alpha <= 0:
+            raise ValueError("alpha must be finite and positive")
+        if min(self.area, self.length, self.density) <= 0:
+            raise ValueError("area, length and density must be positive")
+
+    @property
+    def omega_b(self) -> float:
+        return float(np.exp(self.log_omega_b))
+
+    def beam_parameters(self) -> BeamParameters:
+        """Build a dimensional realization of the requested dimensionless groups.
+
+        I = A L^2 / alpha^2 and E is selected so that omega_b has the
+        requested value. This is a coordinate realization, not an assertion
+        about separately known E or rho.
+        """
+        self.validate()
+        inertia = self.area * self.length**2 / self.alpha**2
+        youngs_modulus = (
+            self.omega_b**2
+            * self.density
+            * self.area
+            * self.length**4
+            / inertia
+        )
+        return BeamParameters(
+            E=float(youngs_modulus),
+            A=float(self.area),
+            I=float(inertia),
+            rho=float(self.density),
+            L=float(self.length),
+            hub_radius=float(self.hub_radius_ratio * self.length),
+        )
+
+    @classmethod
+    def from_vector(cls, theta, **geometry) -> "DimensionlessParameterization":
+        values = np.asarray(theta, dtype=float)
+        if values.shape != (3,):
+            raise ValueError("theta must have [log_omega_b, hub_ratio, alpha]")
+        return cls(
+            log_omega_b=float(values[0]),
+            hub_radius_ratio=float(values[1]),
+            alpha=float(values[2]),
+            **geometry,
+        )
+
+    def as_vector(self) -> np.ndarray:
+        return np.array(
+            [self.log_omega_b, self.hub_radius_ratio, self.alpha], dtype=float
+        )
+
+
+def frequency_observations(
+    theta,
+    omega_bar,
+    subsystem: Subsystem = "combined",
+    order: int = 16,
+    n_modes: int = 6,
+    basis_family: str = "legendre",
+    **geometry,
+) -> np.ndarray:
+    """Return physical modal frequencies at fixed dimensionless speeds.
+
+    Ordering is speed-major. Within each speed, modes are sorted by increasing
+    positive frequency. For the combined subset, flapwise frequencies precede
+    coupled axial/in-plane frequencies at each speed.
+    """
+    parameters = DimensionlessParameterization.from_vector(theta, **geometry)
+    parameters.validate()
+    speeds = np.asarray(omega_bar, dtype=float)
+    if speeds.ndim != 1 or speeds.size == 0:
+        raise ValueError("omega_bar must be a non-empty one-dimensional sequence")
+    if np.any(~np.isfinite(speeds)) or np.any(speeds < 0):
+        raise ValueError("dimensionless speeds must be finite and nonnegative")
+    if order < 4 or n_modes < 1:
+        raise ValueError("order must be >= 4 and n_modes must be positive")
+    if subsystem not in {"flapwise", "coupled", "combined"}:
+        raise ValueError(f"unsupported subsystem: {subsystem}")
+
+    beam = parameters.beam_parameters()
+    omega_b = parameters.omega_b
+    observations = []
+
+    for ratio in speeds:
+        omega_physical = float(ratio * omega_b)
+        at_speed = []
+
+        if subsystem in {"flapwise", "combined"}:
+            flap_model = DimensionlessRotatingBeam(
+                omega=omega_physical,
+                order=order,
+                parameters=beam,
+                basis_family=basis_family,
+            )
+            flap_bar = flap_model.out_of_plane_dimensionless_frequencies(
+                n_modes=n_modes
+            )
+            at_speed.extend((omega_b * flap_bar).tolist())
+
+        if subsystem in {"coupled", "combined"}:
+            coupled_model = SpectralGalerkinRotatingBeam(
+                omega=omega_physical,
+                order=order,
+                parameters=beam,
+                basis_family=basis_family,
+            )
+            roots, _ = coupled_model.coupled_eigenpairs(
+                n_modes=n_modes, mass_normalize=True
+            )
+            frequencies = np.sort(np.asarray(roots).imag)
+            if frequencies.size != n_modes or np.any(frequencies <= 0):
+                raise RuntimeError("coupled QEP returned an invalid positive spectrum")
+            at_speed.extend(frequencies.tolist())
+
+        observations.extend(at_speed)
+
+    result = np.asarray(observations, dtype=float)
+    if np.any(~np.isfinite(result)) or np.any(result <= 0):
+        raise RuntimeError("frequency observation vector is non-finite or nonpositive")
+    return result
+
+
+def finite_difference_jacobian(
+    theta,
+    omega_bar,
+    subsystem: Subsystem = "combined",
+    order: int = 16,
+    n_modes: int = 6,
+    basis_family: str = "legendre",
+    steps=None,
+    **geometry,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Central-difference frequency Jacobian; returns (f(theta), J).
+
+    Default steps: 1e-5 in log(omega_b), 1e-5 absolute in hub ratio,
+    and 1e-4 relative in alpha. The hub-ratio step remains in the
+    strictly positive parameter domain.
+    """
+    x = np.asarray(theta, dtype=float)
+    if x.shape != (3,):
+        raise ValueError("theta must have [log_omega_b, hub_ratio, alpha]")
+    DimensionlessParameterization.from_vector(x, **geometry).validate()
+
+    if steps is None:
+        h = np.array(
+            [1.0e-5, min(1.0e-5, 0.1 * x[1]), 1.0e-4 * x[2]],
+            dtype=float,
+        )
+    else:
+        h = np.asarray(steps, dtype=float)
+        if h.shape != (3,) or np.any(h <= 0) or np.any(~np.isfinite(h)):
+            raise ValueError("steps must contain three finite positive values")
+        if h[1] >= x[1]:
+            raise ValueError("hub-ratio finite-difference step must stay interior")
+
+    def forward(value):
+        return frequency_observations(
+            value,
+            omega_bar,
+            subsystem=subsystem,
+            order=order,
+            n_modes=n_modes,
+            basis_family=basis_family,
+            **geometry,
+        )
+
+    baseline = forward(x)
+    jacobian = np.empty((baseline.size, 3), dtype=float)
+    for column in range(3):
+        plus = x.copy()
+        minus = x.copy()
+        plus[column] += h[column]
+        minus[column] -= h[column]
+        jacobian[:, column] = (forward(plus) - forward(minus)) / (2.0 * h[column])
+    return baseline, jacobian
+
+
+def fisher_information(
+    frequencies,
+    jacobian,
+    relative_noise: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (FIM, whitened_J) for independent relative-frequency noise.
+
+    Observation i has assumed standard deviation sigma_rel * f_i. This is
+    a scenario model, not measured noise.
+    """
+    f = np.asarray(frequencies, dtype=float)
+    J = np.asarray(jacobian, dtype=float)
+    if f.ndim != 1 or J.shape != (f.size, 3):
+        raise ValueError("expected frequencies (n,) and Jacobian (n,3)")
+    if np.any(f <= 0) or np.any(~np.isfinite(f)) or relative_noise <= 0:
+        raise ValueError("frequencies and relative_noise must be positive")
+    sigma = relative_noise * f
+    whitened = J / sigma[:, None]
+    return whitened.T @ whitened, whitened
