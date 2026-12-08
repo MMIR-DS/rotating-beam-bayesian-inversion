@@ -93,13 +93,14 @@ def evaluate_branch_shape_observations(
         for component in range(2):
             norms = np.sqrt(np.trapz(np.abs(dense[:, component, :])**2,
                                      dense_x, axis=0))
-            if np.any(norms <= 1e-12):
-                raise RuntimeError("a modal component has near-zero spatial norm")
-            dense_values[row, :, component, :] = (
-                dense[:, component, :] / norms[None, :]
+            valid = norms > 1e-12
+            dense_values[row, :, component, :] = 0.0
+            sensor_values[row, :, component, :] = 0.0
+            dense_values[row, :, component, valid] = (
+                dense[:, component, valid] / norms[None, valid]
             )
-            sensor_values[row, :, component, :] = (
-                sampled[:, component, :] / norms[None, :]
+            sensor_values[row, :, component, valid] = (
+                sampled[:, component, valid] / norms[None, valid]
             )
 
     axial_fraction, bending_fraction = _mass_polarization(
