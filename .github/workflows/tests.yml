@@ -41,6 +41,9 @@ jobs:
       - name: Run Stage 4A Jacobian structural checks
         run: python analysis/run_identifiability_jacobian_checks.py --output results/identifiability_jacobians
 
+      - name: Run Stage 4A equal-count speed-design FIM study
+        run: python analysis/run_speed_design.py --output results/speed_design
+
       - name: Run model-form comparison
         run: python analysis/run_model_form_comparison.py
 
