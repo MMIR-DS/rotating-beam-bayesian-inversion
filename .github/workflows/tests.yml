@@ -99,6 +99,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_coupled_mode_subset_identifiability.py --output results/coupled_mode_subsets
 
+      - name: Run point mode-shape measurement identifiability
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_mode_shape_measurement_identifiability.py --output results/mode_shape_measurements
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
