@@ -251,6 +251,7 @@ def _evaluate_parameter_set(
     tracking_step,
     baseline_tracks=None,
     minimum_mac=0.5,
+    sensor_positions=(0.25, 0.5, 0.75, 0.9),
 ):
     theta, _, _ = unpack_parameters(psi)
     omega_b = float(np.exp(theta[0]))
@@ -263,6 +264,7 @@ def _evaluate_parameter_set(
     aligned_tracks_by_subsystem = {}
     target_indices_by_subsystem = {}
     order_maps_by_subsystem = {}
+    shape_components_by_subsystem = {}
 
     for subsystem in ("out_of_plane", "coupled"):
         tracks, grid, targets, indices, current_omega_b = _track_one(
@@ -298,6 +300,26 @@ def _evaluate_parameter_set(
         observations[f"{subsystem}_damping"] = damping
         observations[f"{subsystem}_frequency_sorted"] = frequency_sorted
         observations[f"{subsystem}_damping_sorted"] = damping_sorted
+        if subsystem == "coupled":
+            if baseline_tracks is None:
+                component_labels, component_fractions = _classify_coupled_shape_components(
+                    tracks, order
+                )
+            else:
+                component_labels = baseline_tracks["shape_components"][subsystem]
+                component_fractions = baseline_tracks["shape_component_fractions"][subsystem]
+            shape_components_by_subsystem[subsystem] = component_labels
+            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+                psi, tracks, indices, order, sensor_positions,
+                subsystem, component_labels,
+            )
+        else:
+            shape_components_by_subsystem[subsystem] = None
+            component_fractions = None
+            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+                psi, tracks, indices, order, sensor_positions,
+                subsystem, None,
+            )
         aligned_tracks_by_subsystem[subsystem] = {
             "tracks": tracks,
             "grid": grid,
@@ -307,6 +329,10 @@ def _evaluate_parameter_set(
         }
         target_indices_by_subsystem[subsystem] = indices
         order_maps_by_subsystem[subsystem] = resolved_order_maps
+        if subsystem == "coupled":
+            shape_components_by_subsystem[subsystem] = component_labels
+        else:
+            shape_components_by_subsystem[subsystem] = None
 
     observations["combined_frequency"] = np.concatenate((
         observations["out_of_plane_frequency"],
@@ -332,10 +358,32 @@ def _evaluate_parameter_set(
         observations["combined_frequency_sorted"],
         observations["combined_damping_sorted"],
     ))
+    observations["combined_shape"] = np.concatenate((
+        observations["out_of_plane_shape"],
+        observations["coupled_shape"],
+    ))
+    observations["combined_frequency_shape"] = np.concatenate((
+        observations["combined_frequency"],
+        observations["combined_shape"],
+    ))
+    observations["combined_damping_shape"] = np.concatenate((
+        observations["combined_damping"],
+        observations["combined_shape"],
+    ))
+    observations["combined_frequency_damping_shape"] = np.concatenate((
+        observations["combined_frequency"],
+        observations["combined_damping"],
+        observations["combined_shape"],
+    ))
     return observations, {
         "tracks": aligned_tracks_by_subsystem,
         "target_indices": target_indices_by_subsystem,
         "order_maps": order_maps_by_subsystem,
+        "shape_components": shape_components_by_subsystem,
+        "shape_component_fractions": {
+            "coupled": component_fractions if subsystem == "coupled" else None
+            for subsystem in ()
+        },
         "diagnostics": diagnostics,
     }
 
