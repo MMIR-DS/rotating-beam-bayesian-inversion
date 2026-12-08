@@ -10,7 +10,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
 | Stage 3E — Independent discretization and model-form assessment | Complete for illustrative reconstructed Euler–Bernoulli numerical checks; no physical validation |
-| Stage 4A — Dimensionless forward observations and Jacobian checks | Initial layer implemented; speed-design and discretization-bias studies pending |
+| Stage 4A — Dimensionless forward observations and Jacobian checks | Exploratory speed-design and FEM mesh-bias studies implemented and inspected; physical operating envelope and branch-aware Jacobians remain open |
 | Stage 5 — Bayesian inverse identification | Deferred |
 | Stage 6 — Research synthesis and publication | Not started |
 
@@ -269,3 +269,22 @@ The reference/mesh_bias.py module implements two-mesh Richardson extrapolation a
 This extrapolation is an estimate, not an error bound. The \\(h^2\\) rate is not re-estimated independently at every parameter/speed point in this first implementation. The expensive diagnostic is enabled only in the Python 3.12 CI job; its helper functions and tests run in the full Python-version matrix. Results will be interpreted only after the CI artifact is inspected. The calculation uses coupled observations because this subsystem carries \\(\\alpha\\) sensitivity; a separate flapwise-only discretization-bias check remains possible.
 
 The bias convention is \\(\\delta f=f_{\\rm Richardson}-f_{128}\\), so \\(\\delta\\theta\\approx J^+\\delta f\\) is the local parameter shift required to compensate for the finite-mesh frequency error. The result depends on the chosen parameter scaling, observation weighting and local linearization. It is not a posterior uncertainty or a physical parameter estimate.
+
+
+### Stage 4A FEM mesh-error propagation results — CI run 145
+
+The revised mesh-bias diagnostic completed successfully in the Python 3.12 job of [CI run 145](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48026252928); the complete workflow passed on Python 3.10, 3.11 and 3.12. The expensive FEM mesh-bias calculation is intentionally enabled only on Python 3.12. It produced 360 mesh-frequency rows (six parameter configurations × 15 union speed points × four coupled modes) and 90 parameter-bias rows (six configurations × five equal-count speed designs × three relative-noise scenarios).
+
+At every tested speed and configuration, spectral-to-FEM matched displacement MAC was at least 0.999999999897 and cross-mesh matched MAC at least 0.999999999875. The four-mode correspondence is therefore unambiguous under the selected common-grid displacement metric for these cases.
+
+The estimated 128-element relative mesh error has an RMS of approximately 3.13e-6 across each design and a maximum absolute value of approximately 6.275e-6. Modes 3 and 4 dominate the estimated error; modes 1 and 2 are generally smaller. The extrapolation assumes p=2 from the earlier baseline mode-3 convergence trend. This rate was not independently re-estimated for every parameter/speed/mode, so these remain Richardson estimates, not certified bounds.
+
+For the three assumed relative-noise scenarios, the mesh-error RMS is 3.13% of sigma_rel=1e-4, 0.313% of sigma_rel=1e-3, and 0.0313% of sigma_rel=1e-2. The maximum observed relative mesh residual is 6.275% of the smallest assumed noise level. These are comparisons against scenario assumptions, not measured sensor noise.
+
+The local weighted linearized parameter-bias norm in the declared scaled coordinates ranges from approximately 6.2e-4 to 8.6e-4. All 90 bias cases have relative-Jacobian rank 3. The mean condition number of the coupled-observation relative Jacobian decreases from about 283 for maximum speed 0.5 to about 4.94 for maximum speed 5. The common relative-noise multiplier cancels from this weighted least-squares bias estimate; the reported parameter shift is therefore identical across the three noise rows for a given design/configuration. It must not be confused with posterior uncertainty.
+
+Within the tested dimensionless designs, maximum speed 5 remains the most attractive candidate: it has the best conditioning and the smallest or near-smallest mesh-bias norm, with no observed loss of rank. This is not an optimum proof and is not a physical RPM recommendation. The Jacobian uses fixed dimensionless speed, the frequency observations are locally ordered rather than branch-tracked across speed, and the beam parameters remain illustrative.
+
+An earlier CI run 143 failed the mesh-bias step at dimensionless speed 5 and 128 elements on the scaled real-part gate. The revised run 145 passed that calculation without relaxing the numerical gate. The cause of the earlier rejection is not attributed to mode matching alone.
+
+Bayesian sampling remains deferred until branch-aware Jacobians, physical operating conditions, model-form discrepancy and defensible observation/noise assumptions are addressed.
