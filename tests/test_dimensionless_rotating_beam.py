@@ -34,7 +34,7 @@ def test_polynomial_matrices_are_invariant_to_quadrature_increase(basis, order):
 
 @pytest.mark.parametrize("omega", [0.0, 100.0, 300.0])
 @pytest.mark.parametrize("basis", ["legendre", "jacobi"])
-def test_dimensionless_and_dimensional_frequencies_agree(omega, basis):
+def test_dimensionless_matrices_match_scaled_dimensional_matrices(omega, basis):
     parameters = BeamParameters(hub_radius=0.08)
     dimensional = SpectralGalerkinRotatingBeam(
         omega, order=12, parameters=parameters, basis_family=basis
@@ -42,17 +42,25 @@ def test_dimensionless_and_dimensional_frequencies_agree(omega, basis):
     dimensionless = DimensionlessRotatingBeam(
         omega, order=12, parameters=parameters, basis_family=basis
     )
+    rho_a = parameters.rho * parameters.A
+    length = parameters.L
+    omega_ref = DimensionlessScales.from_parameters(parameters).omega_ref
+
+    Md, Cd, Kd = dimensional.coupled_matrices()
+    Mb, Cb, Kb = dimensionless.coupled_matrices()
+    np.testing.assert_allclose(Md / (rho_a * length), Mb, rtol=3e-12, atol=3e-12)
     np.testing.assert_allclose(
-        dimensionless.coupled_frequencies(4),
-        dimensional.coupled_frequencies(4),
-        rtol=3e-8,
-        atol=2e-6,
+        Cd / (rho_a * length * omega_ref), Cb, rtol=3e-12, atol=3e-12
     )
     np.testing.assert_allclose(
-        dimensionless.out_of_plane_frequencies(4),
-        dimensional.out_of_plane_frequencies(4),
-        rtol=3e-8,
-        atol=2e-6,
+        Kd / (rho_a * length * omega_ref**2), Kb, rtol=3e-12, atol=3e-12
+    )
+
+    Mwd, Kwd = dimensional.out_of_plane_matrices()
+    Mwb, Kwb = dimensionless.out_of_plane_matrices()
+    np.testing.assert_allclose(Mwd / (rho_a * length), Mwb, rtol=3e-12, atol=3e-12)
+    np.testing.assert_allclose(
+        Kwd / (rho_a * length * omega_ref**2), Kwb, rtol=3e-12, atol=3e-12
     )
 
 
