@@ -75,6 +75,7 @@ def track_coupled_branches(
     mode_rows = []
     assignment_rows = []
     mac_rows = []
+    margin_rows = []
     previous_modes = None
     previous_mass = None
 
@@ -87,6 +88,7 @@ def track_coupled_branches(
             tracked_modes = raw_modes.copy()
             tracked_frequencies = frequencies.copy()
             scores = np.ones(n_modes, dtype=float)
+            margins = np.full(n_modes, np.inf, dtype=float)
         else:
             mac = modal_assurance_matrix(
                 previous_modes, raw_modes, weight=previous_mass
@@ -95,6 +97,9 @@ def track_coupled_branches(
             assignment = np.empty(n_modes, dtype=int)
             assignment[rows] = columns
             scores = mac[np.arange(n_modes), assignment]
+            alternatives = mac.copy()
+            alternatives[np.arange(n_modes), assignment] = -np.inf
+            margins = scores - np.max(alternatives, axis=1)
             tracked_modes = raw_modes[:, assignment].copy()
             for mode_index in range(n_modes):
                 tracked_modes[:, mode_index] = align_mode_phase(
@@ -108,6 +113,7 @@ def track_coupled_branches(
         mode_rows.append(tracked_modes)
         assignment_rows.append(assignment)
         mac_rows.append(scores)
+        margin_rows.append(margins)
         previous_modes = tracked_modes
         previous_mass = mass
 
@@ -117,6 +123,7 @@ def track_coupled_branches(
         "modes": np.stack(mode_rows, axis=0),
         "raw_order_indices": np.vstack(assignment_rows),
         "transition_mac": np.vstack(mac_rows),
+        "transition_assignment_margin": np.vstack(margin_rows),
         "mass_matrix": previous_mass,
     }
 
@@ -132,7 +139,10 @@ def _match_parameter_family(reference, candidate):
     assignment = np.empty(mac.shape[0], dtype=int)
     assignment[rows] = columns
     scores = mac[np.arange(mac.shape[0]), assignment]
-    return assignment, scores
+    alternatives = mac.copy()
+    alternatives[np.arange(mac.shape[0]), assignment] = -np.inf
+    margins = scores - np.max(alternatives, axis=1)
+    return assignment, scores, margins
 
 
 def branch_aware_jacobian(
@@ -221,8 +231,13 @@ def branch_aware_jacobian(
         "minimum_baseline_transition_mac": float(
             np.min(baseline_tracks["transition_mac"][1:])
         ),
+        "minimum_baseline_assignment_margin": float(
+            np.min(baseline_tracks["transition_assignment_margin"][1:])
+        ),
         "minimum_parameter_match_mac": 1.0,
+        "minimum_parameter_assignment_margin": float("inf"),
         "minimum_perturbed_transition_mac": 1.0,
+        "minimum_perturbed_assignment_margin": float("inf"),
         "step_results": [],
     }
     jacobians = {}
@@ -241,17 +256,27 @@ def branch_aware_jacobian(
             minus = track_coupled_branches(
                 minus_theta, grid, order, n_modes, basis_family
             )
-            plus_map, plus_match = _match_parameter_family(baseline_tracks, plus)
-            minus_map, minus_match = _match_parameter_family(baseline_tracks, minus)
+            plus_map, plus_match, plus_margin = _match_parameter_family(baseline_tracks, plus)
+            minus_map, minus_match, minus_margin = _match_parameter_family(baseline_tracks, minus)
             diagnostics["minimum_parameter_match_mac"] = min(
                 diagnostics["minimum_parameter_match_mac"],
                 float(np.min(plus_match)),
                 float(np.min(minus_match)),
             )
+            diagnostics["minimum_parameter_assignment_margin"] = min(
+                diagnostics["minimum_parameter_assignment_margin"],
+                float(np.min(plus_margin)),
+                float(np.min(minus_margin)),
+            )
             diagnostics["minimum_perturbed_transition_mac"] = min(
                 diagnostics["minimum_perturbed_transition_mac"],
                 float(np.min(plus["transition_mac"][1:])),
                 float(np.min(minus["transition_mac"][1:])),
+            )
+            diagnostics["minimum_perturbed_assignment_margin"] = min(
+                diagnostics["minimum_perturbed_assignment_margin"],
+                float(np.min(plus["transition_assignment_margin"][1:])),
+                float(np.min(minus["transition_assignment_margin"][1:])),
             )
             if min(np.min(plus_match), np.min(minus_match),
                    np.min(plus["transition_mac"][1:]),
@@ -274,8 +299,12 @@ def branch_aware_jacobian(
                 "step": float(step),
                 "minimum_plus_parameter_match_mac": float(np.min(plus_match)),
                 "minimum_minus_parameter_match_mac": float(np.min(minus_match)),
+                "minimum_plus_parameter_assignment_margin": float(np.min(plus_margin)),
+                "minimum_minus_parameter_assignment_margin": float(np.min(minus_margin)),
                 "minimum_plus_transition_mac": float(np.min(plus["transition_mac"][1:])),
                 "minimum_minus_transition_mac": float(np.min(minus["transition_mac"][1:])),
+                "minimum_plus_transition_assignment_margin": float(np.min(plus["transition_assignment_margin"][1:])),
+                "minimum_minus_transition_assignment_margin": float(np.min(minus["transition_assignment_margin"][1:])),
             })
 
     jacobian = np.empty((baseline.size, 3), dtype=float)
