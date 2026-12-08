@@ -38,6 +38,9 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Run Stage 4A Jacobian structural checks
+        run: python analysis/run_identifiability_jacobian_checks.py --output results/identifiability_jacobians
+
       - name: Run model-form comparison
         run: python analysis/run_model_form_comparison.py
 
