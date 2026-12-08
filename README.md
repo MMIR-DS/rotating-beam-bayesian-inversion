@@ -288,3 +288,21 @@ Within the tested dimensionless designs, maximum speed 5 remains the most attrac
 An earlier CI run 143 failed the mesh-bias step at dimensionless speed 5 and 128 elements on the scaled real-part gate. The revised run 145 passed that calculation without relaxing the numerical gate. The cause of the earlier rejection is not attributed to mode matching alone.
 
 Bayesian sampling remains deferred until branch-aware Jacobians, physical operating conditions, model-form discrepancy and defensible observation/noise assumptions are addressed.
+
+
+## Stage 4B — branch-aware modal sensitivities (implementation under validation)
+
+The Stage 4A frequency-sorted Jacobian is now retained as a comparator, while a separate branch-aware path has been added on `stage4b-branch-aware-jacobians`.
+
+The new `reference/branch_identifiability.py` uses the same mass-whitened dimensional spectral QEP as Stage 4A. It:
+1. Initializes modal labels from the zero-speed frequency ordering.
+2. Continues the six coupled modes across an ordered dimensionless-speed grid using mass-weighted complex MAC and Hungarian assignment.
+3. Matches each plus/minus parameter-perturbed modal family to the baseline zero-speed branch labels using MAC.
+4. Computes central-difference sensitivities on persistent branches, then maps the derivative rows back to the baseline frequency-sorted observation order at each target speed. This permits a direct, row-consistent comparison with Stage 4A.
+5. Records minimum continuation and parameter-correspondence MAC values and rejects cases below the configured MAC gate.
+
+The new `analysis/run_branch_aware_jacobians.py` compares branch-aware and independently frequency-sorted derivatives for all six Stage 4A parameter configurations, across the five equal-count speed designs. It also tests three hub-ratio and three relative-alpha finite-difference step sizes and compares standardized coupled-observation FIM rank, condition number and log-pseudodeterminant.
+
+The continuation grid defaults to a 0.125 dimensionless-speed increment over the tested 0–5 range. This is a numerical tracking resolution, not a physical operating-speed claim. No branch-aware numerical results are claimed until CI run artifacts are inspected. The new tests run in the regular Python matrix; the more expensive six-configuration sensitivity study is configured for Python 3.12 only.
+
+Open limitations: this Stage 4B study still uses the illustrative beam realization, six retained modes, and local parameter perturbations. MAC-based continuation is a numerical branch-labeling convention; low MAC, near-degenerate subspaces, or sensitivity to tracking-grid resolution must be reported rather than concealed. Bayesian sampling remains deferred.
