@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI validates branch-aware continuation and parameter-family mode matching with numerical artifacts.
+# CI records MAC gate failures for diagnostic review before any inverse Jacobian use.
 
 on:
   push:
