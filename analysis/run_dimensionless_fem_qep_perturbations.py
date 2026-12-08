@@ -109,26 +109,23 @@ def _solve_pencil(M, C, K, n_modes):
             float(np.linalg.norm(residual) /
                   max(denominator, np.finfo(float).tiny))
         )
+    worst_idx = int(np.argmax(scaled_real))
+    rejection_reasons = []
+    if np.max(scaled_real) > STRICT_GATE:
+        rejection_reasons.append("full-spectrum real-part gate")
+    if max(residuals) > STRICT_GATE:
+        rejection_reasons.append("selected QEP residual gate")
+    if pair_error > STRICT_GATE:
+        rejection_reasons.append("full-spectrum conjugate-pair gate")
     diagnostics = {
         "max_scaled_real_part": float(np.max(scaled_real)),
+        "worst_real_root_real_part": float(finite[worst_idx].real),
+        "worst_real_root_imag_part": float(finite[worst_idx].imag),
         "max_selected_qep_residual": float(max(residuals)),
         "max_conjugate_pair_error": float(pair_error),
+        "accepted": not rejection_reasons,
+        "rejection_reasons": rejection_reasons,
     }
-    if diagnostics["max_scaled_real_part"] > STRICT_GATE:
-        raise ValueError(
-            "perturbed pencil failed the real-part gate: "
-            f"{diagnostics['max_scaled_real_part']:.3e}"
-        )
-    if diagnostics["max_selected_qep_residual"] > STRICT_GATE:
-        raise ValueError(
-            "perturbed pencil failed the selected QEP residual gate: "
-            f"{diagnostics['max_selected_qep_residual']:.3e}"
-        )
-    if diagnostics["max_conjugate_pair_error"] > STRICT_GATE:
-        raise ValueError(
-            "perturbed pencil failed the conjugate-pair gate: "
-            f"{diagnostics['max_conjugate_pair_error']:.3e}"
-        )
     return {
         "A": A,
         "B": B,
@@ -152,6 +149,12 @@ def run_case(omega, n_elements, epsilons, parameters, n_modes=4,
     M, C, K = matrices
     baseline = _solve_pencil(M, C, K, n_modes)
     baseline_diag = baseline["diagnostics"]
+    if not baseline_diag["accepted"]:
+        raise ValueError(
+            f"baseline QEP rejected at omega={omega}, ne={n_elements}: "
+            f"{baseline_diag['rejection_reasons']} "
+            f"(max scaled real={baseline_diag['max_scaled_real_part']:.3e})"
+        )
     baseline_shapes = []
     for q in baseline["q_modes"]:
         shape, grid = _common_grid_mode_shapes(
@@ -255,13 +258,25 @@ def run_case(omega, n_elements, epsilons, parameters, n_modes=4,
                 "perturbed_max_scaled_real_part": perturbed["diagnostics"][
                     "max_scaled_real_part"
                 ],
+                "perturbed_worst_real_root_real_part": perturbed["diagnostics"][
+                    "worst_real_root_real_part"
+                ],
+                "perturbed_worst_real_root_imag_part": perturbed["diagnostics"][
+                    "worst_real_root_imag_part"
+                ],
                 "perturbed_max_selected_qep_residual": perturbed["diagnostics"][
                     "max_selected_qep_residual"
                 ],
                 "perturbed_max_conjugate_pair_error": perturbed["diagnostics"][
                     "max_conjugate_pair_error"
                 ],
-                "status": "accepted",
+                "status": (
+                    "accepted" if perturbed["diagnostics"]["accepted"]
+                    else "rejected_global_gate"
+                ),
+                "rejection_reasons": "; ".join(
+                    perturbed["diagnostics"]["rejection_reasons"]
+                ),
             })
     return rows, baseline_diag
 
@@ -341,12 +356,17 @@ def main():
         json.dumps(summary, indent=2), encoding="utf-8"
     )
     mode3 = [r for r in all_rows if r["mode_track"] == 3]
+    accepted_rows = [r for r in all_rows if r["status"] == "accepted"]
+    rejected_rows = [r for r in all_rows if r["status"] != "accepted"]
     print(json.dumps({
         "output": str((args.output / "summary.json").resolve()),
         "cases": len(all_rows),
+        "accepted_cases": len(accepted_rows),
+        "rejected_cases": len(rejected_rows),
         "mode3_rows": len(mode3),
-        "max_mode3_prediction_error": max(
-            (r["relative_first_order_prediction_error"] for r in mode3),
+        "max_mode3_prediction_error_accepted_only": max(
+            (r["relative_first_order_prediction_error"] for r in mode3
+             if r["status"] == "accepted"),
             default=None,
         ),
         "min_mode3_mac": min(
@@ -356,6 +376,14 @@ def main():
         "max_perturbed_scaled_real_part": max(
             r["perturbed_max_scaled_real_part"] for r in all_rows
         ),
+        "rejected_epsilon_cases": [
+            {k: r[k] for k in ("omega_rad_s", "mesh_elements", "mode_track",
+                               "epsilon", "perturbed_max_scaled_real_part",
+                               "perturbed_worst_real_root_real_part",
+                               "perturbed_worst_real_root_imag_part",
+                               "rejection_reasons")}
+            for r in all_rows if r["status"] != "accepted"
+        ],
     }, indent=2))
 
 
