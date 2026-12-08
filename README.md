@@ -9,7 +9,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 1 — Recover reported mathematical formulation | Complete |
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
-| Stage 3E — Independent discretization and model-form assessment | In progress; dimensionless and Southwell checks added |
+| Stage 3E — Independent discretization and model-form assessment | In progress; dimensionless, Southwell and mode-veering checks added |
 | Stage 4 — Multi-speed parameter identifiability | Not started |
 | Stage 5 — Bayesian inverse identification | Deferred |
 | Stage 6 — Research synthesis and publication | Not started |
@@ -31,6 +31,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `reference/spectral_galerkin_reference.py` — independent Legendre/Jacobi spectral-Galerkin discretizations assembled from the weak forms.
 - `reference/dimensionless_rotating_beam.py` — dimensionless spectral formulation using reference frequency sqrt(EI/(rho*A*L^4)), coordinate x/L and time scaled by that frequency.
 - `reference/southwell.py` — low-speed Southwell coefficient extraction with mass-weighted MAC mode tracking and controlled coupled/uncoupled model variants.
+- `reference/coupled_mode_sweep.py` — dimensionless QEP modal extraction, mass-weighted MAC tracking and axial/bending polarization through operating-speed sweeps.
 - `reference/timoshenko_spectral_reference.py` — simplified out-of-plane Timoshenko model-form probe; not a complete rotating coupled Timoshenko rotor model.
 - `reference/mode_tracking.py` — complex MAC, global assignment, phase alignment and common-grid mode interpolation.
 - `analysis/run_mode_sweep.py` — operating-speed tracking diagnostics and h-refinement comparisons.
@@ -39,6 +40,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, eigenvalue sensitivity and quadrature-frequency sensitivity diagnostics.
 - `analysis/run_dimensionless_quadrature_checks.py` — matrix-level comparison of p+3 and higher Gauss rules, plus a scaled dimensional/dimensionless matrix equivalence check.
 - `analysis/run_southwell_checks.py` — multi-speed Southwell coefficient fits for flapwise, uncoupled chordwise, coupled chordwise and a controlled no-softening variant.
+- `analysis/run_dimensionless_veering.py` — high-speed coupled-mode tracking for the reconstructed baseline and a Yoo–Shin comparison configuration.
 - `analysis/run_forward_uncertainty_checks.py` — structured perturbations of physical QEP matrices and FEM mesh/solver cross-checks.
 
 ## Dimensionless formulation
@@ -84,6 +86,16 @@ For the illustrative baseline (E=200 GPa, rho=7850 kg/m³, A=10⁻³ m², I=10�
 
 The coefficients remain stable across fit windows 0.05, 0.1 and 0.2, Legendre/Jacobi bases and orders 16/20. The -Omega²M term changes the low-speed coefficient by approximately one. The classical uniform-cantilever flapwise benchmark is approximately 1.193. Coupled coefficients must be compared with literature under matching hub-radius, slenderness, mode and coupling assumptions; they are not universal constants.
 
+## Coupled mode-veering benchmark
+
+The new dimensionless speed sweep uses mass-weighted complex MAC to preserve mode identity instead of re-sorting frequencies at each speed. It records each tracked mode's frequency, axial/bending mass participation, raw frequency rank, transition MAC and the relative gap between tracks 3 and 4.
+
+Two configurations are examined:
+- Reconstructed illustrative baseline: alpha=sqrt(A L²/I)=31.62, a/L=0.
+- Literature comparison setting: alpha=70, a/L=0.1, corresponding to the configuration used in Yoo and Shin (1998), *Vibration Analysis of Rotating Cantilever Beams*, DOI 10.1006/jsvi.1997.1469.
+
+The second case is a model-comparison benchmark, not a claim that the original apparatus had those parameters. The exact veering speed depends on model normalization and assumptions. Any rejected speed point remains visible; numerical stability gates are not relaxed.
+
 ## Current verification evidence
 
 - Stationary Euler–Bernoulli fundamental frequency matches the analytical cantilever benchmark to relative tolerance 2e-8.
@@ -94,6 +106,7 @@ The coefficients remain stable across fit windows 0.05, 0.1 and 0.2, Legendre/Ja
 - Matrix-level quadrature differences are below 3.2e-13 across p=8,12,16,20, both bases and tested speeds.
 - GitHub Actions run 98 passed on Python 3.10, 3.11 and 3.12 with 92 tests per version. The dimensionless verification, Southwell benchmark and existing forward-uncertainty checks all completed successfully. [Run 98](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48003974354).
 - The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
+- The new high-speed mode-veering sweep and tests have been added to CI; results are pending.
 
 ## Important interpretation limits
 
@@ -118,6 +131,7 @@ python analysis/run_spectral_refinement.py --mass-normalize --output results/spe
 python analysis/run_spectral_conditioning.py --output results/spectral_conditioning
 python analysis/run_dimensionless_quadrature_checks.py --output results/dimensionless_quadrature
 python analysis/run_southwell_checks.py --output results/southwell
+python analysis/run_dimensionless_veering.py --output results/dimensionless_veering
 python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 ```
 
