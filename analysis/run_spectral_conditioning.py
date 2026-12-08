@@ -29,7 +29,7 @@ def raw_coupled_spectrum(model, n_modes):
     """Return selected positive-imaginary eigenvalues and normalized QEP residuals."""
     M, C, K = model.coupled_matrices()
     left, right = model._state_pencil(M, C, K)
-    values, vectors = eig(left, right, right=True)
+    values, left_vectors, vectors = eig(left, right, left=True, right=True)
     selected = np.flatnonzero(np.isfinite(values) & (values.imag > 1e-7))
     selected = selected[np.argsort(values[selected].imag)][:n_modes]
     if len(selected) < n_modes:
@@ -37,6 +37,7 @@ def raw_coupled_spectrum(model, n_modes):
     lam = values[selected]
     q = vectors[:M.shape[0], selected]
     residuals = []
+    eigenvalue_conditions = []
     for j, value in enumerate(lam):
         qj = q[:, j]
         residual = (value**2 * M + value * C + K) @ qj
@@ -46,8 +47,16 @@ def raw_coupled_spectrum(model, n_modes):
             + np.linalg.norm(K, 2)
         ) * np.linalg.norm(qj)
         residuals.append(float(np.linalg.norm(residual) / max(scale, np.finfo(float).tiny)))
+        right_vector = vectors[:, selected[j]]
+        left_vector = left_vectors[:, selected[j]]
+        denominator = abs(np.vdot(left_vector, right @ right_vector))
+        condition_scale = np.linalg.norm(left, 2) + abs(value) * np.linalg.norm(right, 2)
+        eigenvalue_conditions.append(float(
+            np.linalg.norm(left_vector) * np.linalg.norm(right_vector)
+            * condition_scale / max(denominator, np.finfo(float).tiny)
+        ))
     scaled_real = np.abs(lam.real) / np.maximum(1.0, np.abs(lam))
-    return lam, np.asarray(residuals), scaled_real, M, K
+    return lam, np.asarray(residuals), scaled_real, np.asarray(eigenvalue_conditions), M, K
 
 
 def matrix_conditioning(M, K):
@@ -81,12 +90,13 @@ def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2, ba
         raw_coupled_spectrum(model, n_modes)
         for model in models
     ]
-    lam, residuals, scaled_real, M, K = spectra[0]
+    lam, residuals, scaled_real, eigenvalue_conditions, M, K = spectra[0]
     lam_hi = spectra[1][0]
     quadrature_change = np.abs(lam_hi.imag - lam.imag) / np.maximum(
         np.abs(lam_hi.imag), np.finfo(float).tiny
     )
     worst_quadrature_mode = int(np.argmax(quadrature_change) + 1)
+    worst_condition_mode = int(np.argmax(eigenvalue_conditions) + 1)
     return {
         "basis_family": basis_family,
         "omega_rad_s": float(omega),
@@ -97,6 +107,8 @@ def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2, ba
         "existing_gate_threshold": 2e-7,
         "existing_gate_would_reject": bool(np.max(scaled_real) > 2e-7),
         "max_normalized_qep_residual": float(np.max(residuals)),
+        "max_generalized_eigenvalue_condition": float(np.max(eigenvalue_conditions)),
+        "worst_eigenvalue_condition_mode": worst_condition_mode,
         "max_relative_frequency_change_on_quadrature_doubling": float(
             np.max(quadrature_change)
         ),
@@ -178,6 +190,24 @@ def main():
                     row["max_normalized_qep_residual"] for row in rows
                     if row["basis_family"] == family
                 ),
+                "max_generalized_eigenvalue_condition": max(
+                    row["max_generalized_eigenvalue_condition"] for row in rows
+                    if row["basis_family"] == family
+                ),
+                "worst_eigenvalue_condition_case": {
+                    "order": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_generalized_eigenvalue_condition"],
+                    )["spectral_order"],
+                    "omega_rad_s": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_generalized_eigenvalue_condition"],
+                    )["omega_rad_s"],
+                    "mode": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_generalized_eigenvalue_condition"],
+                    )["worst_eigenvalue_condition_mode"],
+                },
                 "max_stiffness_condition_raw": max(
                     row["stiffness_condition_raw"] for row in rows
                     if row["basis_family"] == family
