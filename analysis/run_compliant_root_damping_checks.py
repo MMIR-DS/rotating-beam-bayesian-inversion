@@ -64,7 +64,7 @@ def run_configuration(alpha, hub_ratio, order):
     compliance_rows = []
     for speed in (0.0, 0.25, 0.5, 1.0):
         clamped = DimensionlessRotatingBeam(
-            omega=speed * parameters and np.exp(theta[0]),
+            omega=speed * np.exp(theta[0]),
             order=order,
             parameters=parameters,
         ).coupled_dimensionless_frequencies(n_modes=6)
