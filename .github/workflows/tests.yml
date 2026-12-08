@@ -40,3 +40,6 @@ jobs:
 
       - name: Run model-form comparison
         run: python analysis/run_model_form_comparison.py
+
+      - name: Run spectral p-refinement study
+        run: python analysis/run_spectral_refinement.py --output results/spectral_refinement
