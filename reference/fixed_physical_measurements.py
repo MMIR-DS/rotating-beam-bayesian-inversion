@@ -29,7 +29,16 @@ def _tracking_grid(target_speeds, step):
     maximum = float(np.max(targets))
     count = max(2, int(np.ceil(maximum / step)) + 1)
     dense = np.linspace(0.0, maximum, count)
-    return np.unique(np.concatenate((dense, targets)))
+    extras = []
+    for target in targets:
+        nearest = int(np.argmin(np.abs(dense - target)))
+        if abs(float(dense[nearest] - target)) <= 1e-10:
+            # Preserve the exact target value so the observation lookup finds
+            # one, and only one, grid entry within its matching tolerance.
+            dense[nearest] = target
+        else:
+            extras.append(float(target))
+    return np.unique(np.concatenate((dense, np.asarray(extras, dtype=float))))
 
 
 def _dimensionless_targets(theta, physical_speeds):
