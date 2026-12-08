@@ -33,7 +33,8 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `reference/mode_tracking.py` — complex MAC, global assignment, phase alignment and common-grid mode interpolation.
 - `analysis/run_mode_sweep.py` — operating-speed tracking diagnostics and h-refinement comparisons.
 - `analysis/run_model_form_comparison.py` — Euler–Bernoulli/Timoshenko out-of-plane comparison under explicitly illustrative assumptions.
-- `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families, including explicit recording of rejected spectral solves.
+- `analysis/run_spectral_refinement.py` — p-refinement of both subsystems over multiple speeds and both Legendre/Jacobi basis families, with optional Cholesky mass-normalized coordinates and explicit recording of rejected solves.
+- `analysis/run_spectral_conditioning.py` — mass/stiffness conditioning, normalized QEP residuals, quadrature sensitivity, existing eigenvalue-gate diagnostics, and norm-dependent generalized left/right eigenvalue condition estimates.
 
 ## Current verification evidence
 
@@ -41,10 +42,12 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - Independent spectral and Hermite FEM displacement mode shapes were compared on a 401-point common grid; first-four-mode MAC checks pass for both subsystems.
 - Baseline speed sweep: 51 speeds from 0 to 500 rad/s, first eight modes, illustrative (a=0). No crossing/ambiguous assignment was detected in that bounded sweep.
 - Mesh comparison: 8, 16, 32 and 64 Hermite elements at selected speeds; frequencies and displacement shapes converge toward the 64-element same-formulation comparator. This is not an independent physical truth benchmark.
-- P-refinement: spectral orders 12, 16, 20, 24, 28 and 32; speeds 0, 100, 250 and 500 rad/s; first six modes. The out-of-plane frequencies settle strongly after order 16. Coupled frequencies show slower/non-monotonic changes, with the largest observed valid adjacent/available-order change reaching about 0.119% in the Python 3.10 run.
-- High-order coupled solves are rejected by the existing eigenvalue real-part gate at some order/speed combinations, and the rejected cases vary across Python versions. The gate has not been weakened. This is an open conditioning/solver robustness issue, not a physical instability claim.
-- GitHub Actions run 47: successful on Python 3.10, 3.11 and 3.12; 69 tests passed per version. The model-form and p-refinement scripts also completed. [View run 47](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/47995675170).
-
+- P-refinement uses orders 12, 16, 20, 24, 28 and 32; speeds 0, 100, 250 and 500 rad/s; first six modes. The out-of-plane subsystem settles strongly after order 16. Coupled mode 3 remains sensitive to order, basis and solver coordinates.
+- Legendre basis: mass-matrix condition number reaches approximately (1.45\times10^{10}); selected order-32 coupled solves are rejected at some speeds by the existing real-part gate.
+- Jacobi basis: mass-matrix condition number falls to approximately 22.3, with no rejected cases in the tested matrix. However, stiffness conditioning remains high and generalized eigenvalue condition estimates reach approximately (5.69\times10^{18}).
+- Quadrature doubling changes selected coupled frequencies by up to 0.1301% (Legendre) and 0.2528% (Jacobi), with the largest cases in order-32 mode 3. These are eigenvalue-sensitivity diagnostics, not simply integration-error estimates.
+- The Cholesky mass-normalized QEP is mathematically equivalent and returns eigenvectors in original coordinates. Its residual tests pass, but mass-normalized p-refinement still shows substantial coupled mode-3 drift: up to 1.66% (Legendre) and 2.43% (Jacobi) between tested orders. This confirms that mass-matrix conditioning alone does not resolve the coupled eigenvalue problem.
+- GitHub Actions run 71: successful on Python 3.10, 3.11 and 3.12; 73 tests passed per version. It executed the model-form, ordinary and mass-normalized p-refinement, and conditioning workflows. [View run 71](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/47997153799).
 ## Important interpretation limits
 
 - The Hermite FEM and Legendre spectral solver discretize the same recovered Euler–Bernoulli weak forms. Agreement between them checks implementation/discretization consistency, not beam-theory model-form error.
