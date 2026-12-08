@@ -288,3 +288,29 @@ Within the tested dimensionless designs, maximum speed 5 remains the most attrac
 An earlier CI run 143 failed the mesh-bias step at dimensionless speed 5 and 128 elements on the scaled real-part gate. The revised run 145 passed that calculation without relaxing the numerical gate. The cause of the earlier rejection is not attributed to mode matching alone.
 
 Bayesian sampling remains deferred until branch-aware Jacobians, physical operating conditions, model-form discrepancy and defensible observation/noise assumptions are addressed.
+
+### Coarse-mesh discretization bias — CI run 163
+
+The follow-up experiment targets the under-resolved regime rather than relying only on the earlier 96/128-element comparison. It evaluates 8-, 16-, 32- and 64-element mass-whitened FEM meshes for the six Stage 4A configurations (\(\alpha=31.6,70\), \(\bar a=0.05,0.1,0.25\)), four coupled modes and the union of the five equal-count speed designs. FEM modes are matched to the order-16 spectral reference using common-grid displacement MAC and Hungarian assignment. The full workflow passed on Python 3.10, 3.11 and 3.12; the new coarse-mesh diagnostic ran in the Python 3.12 job of [CI run 163](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48053548824).
+
+The experiment generated 1,440 mesh-frequency rows and 360 parameter-bias/noise rows. Across the full mesh/configuration/speed set:
+- The maximum absolute relative frequency discrepancy from the primary reference was approximately 0.1607% at 8 elements, 0.04016% at 16, 0.01004% at 32 and 0.002510% at 64.
+- The corresponding RMS relative discrepancies were approximately 0.08569%, 0.02012%, 0.005006% and 0.001252%.
+- Modes 3 and 4 dominate the coarse-mesh error. Their maximum discrepancies were approximately 0.1607% at 8 elements and 0.04016% at 16; modes 1 and 2 were substantially more accurate.
+- The minimum matched spectral-to-FEM displacement MAC was 0.99999787. The maximum selected QEP residual was 1.46e-15 and the maximum normalized real-part diagnostic was 8.31e-11.
+
+The primary reference is the p=2 Richardson extrapolation from the 32/64-element pair. This assumed-order estimate is checked independently against the order-16 spectral solution: the maximum absolute relative spectral-versus-Richardson difference over all rows was 6.28e-7. This close cross-method agreement supports the reference for this tested configuration set, but it is not a mathematical error bound and does not validate the physical beam model.
+
+The 8/16/32/64 sequence also reports observed order, fit quality and monotonicity. Modes 3 and 4 showed monotone increments in all tested cases, with fitted observed orders ranging approximately from 2.00 to 3.96 and high fit R-squared. Mode 1 had four non-monotone cases among 90 configuration/speed combinations, so a fitted order should not be imposed uniformly. The p=2 extrapolation is retained as the declared common reference; the sequence diagnostics make its assumptions visible rather than silently fitting a different order at every point.
+
+For the local parameter-bias calculation, the frequency residual is projected through the relative-frequency-weighted Stage 4A Jacobian. The Mahalanobis norm of the fitted component is bounded by the norm of the full residual, as expected from orthogonal projection. At assumed relative noise \(\sigma_{rel}=10^{-3}\), across the 30 configuration/design combinations:
+- 8 elements: fitted-bias Mahalanobis norm 3.697–3.726; conservative full-residual bound 3.810–3.847.
+- 16 elements: 0.891–0.900; conservative bound 0.894–0.903.
+- 32 elements: 0.222–0.225.
+- 64 elements: 0.0555–0.0561.
+
+These values scale inversely with the assumed noise level: the tested scenarios are \(10^{-4},10^{-3},10^{-2}\), not measured sensor-noise estimates. Thus, under the \(10^{-3}\) scenario, the 8-element discretization error is larger than the noise scale in the fitted identifiable component, while the 16-element result is just below one noise standard deviation. At \(10^{-2}\), even the 8-element projected bias is below one; at \(10^{-4}\), the 8- and 16-element biases are materially larger than one. This is a scenario comparison, not a universal mesh recommendation.
+
+The linearized scaled-coordinate parameter shifts are local diagnostics, not posterior estimates or priors. They depend on the chosen parameter scales \((0.01,0.01,0.01\alpha)\), observation set and Jacobian conditioning. In particular, the hub-ratio shift can be appreciable for the 8-element mesh in the lowest-speed design. The results support retaining discretization error explicitly in any future inverse study and avoiding a coarse forward mesh when the intended relative observation noise is around \(10^{-3}\) or smaller.
+
+The historical 96/128-element diagnostic above remains useful for near-converged mesh behavior; run 163 adds the missing coarse regime and uses the mass-whitened FEM solver. Neither study includes experimental validation, root compliance, damping or Timoshenko model-form discrepancy. The next identifiability step is to distinguish fixed dimensionless-speed designs from experiments at fixed physical rotation speed before making any operating-speed recommendation.
