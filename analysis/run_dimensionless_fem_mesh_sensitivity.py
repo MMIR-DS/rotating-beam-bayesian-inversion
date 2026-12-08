@@ -102,18 +102,27 @@ def _common_grid_mode_shapes(q_bar, n_elements, n_grid=401):
     return np.vstack([u, v]), grid
 
 
+def _integrate_trapezoidal(values, grid):
+    """Composite trapezoidal integration without NumPy-version-specific APIs."""
+    values = np.asarray(values)
+    return np.sum(0.5 * (values[..., 1:] + values[..., :-1]) * np.diff(grid), axis=-1)
+
+
 def _modal_assurance_matrix(previous, current, grid):
     """Complex displacement MAC using a common-grid L2 inner product."""
     n_prev, n_curr = previous.shape[0], current.shape[0]
     mac = np.zeros((n_prev, n_curr), dtype=float)
     for i in range(n_prev):
         for j in range(n_curr):
-            cross = np.trapz(
-                np.sum(np.conjugate(previous[i]) * current[j], axis=0),
-                x=grid,
+            cross = _integrate_trapezoidal(
+                np.sum(np.conjugate(previous[i]) * current[j], axis=0), grid
             )
-            norm_i = np.trapz(np.sum(np.abs(previous[i])**2, axis=0), x=grid)
-            norm_j = np.trapz(np.sum(np.abs(current[j])**2, axis=0), x=grid)
+            norm_i = _integrate_trapezoidal(
+                np.sum(np.abs(previous[i])**2, axis=0), grid
+            )
+            norm_j = _integrate_trapezoidal(
+                np.sum(np.abs(current[j])**2, axis=0), grid
+            )
             mac[i, j] = float(
                 abs(cross)**2 / max(norm_i * norm_j, np.finfo(float).tiny)
             )
