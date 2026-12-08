@@ -267,6 +267,17 @@ def fixed_physical_measurement_jacobians(
         np.linalg.norm(shape_jacobian[:, 0]), 1e-14
     )
     diagnostics["log_omega_shape_chain_rule_relative_error"] = float(chain_error)
+    diagnostics["finite_difference_step_sensitivity"] = {}
+    for index in (0, 1, 2):
+        selected = step_map[index]
+        if len(selected) > 1:
+            small, large = min(selected), max(selected)
+            for label, derivatives in (("frequency", frequency_derivatives), ("shape", shape_derivatives)):
+                left = derivatives[(index, small)]
+                right = derivatives[(index, large)]
+                diagnostics["finite_difference_step_sensitivity"][f"{label}_{index}"] = float(
+                    np.linalg.norm(right-left) / max(np.linalg.norm(left), 1e-14)
+                )
     diagnostics["frequency_step_sizes"] = {str(k): list(v) for k, v in step_map.items()}
     diagnostics["selected_steps"] = {str(k): float(v) for k, v in selected_frequency_steps.items()}
     diagnostics["selected_branch_count"] = len(selected_branches)
