@@ -89,15 +89,16 @@ def main():
             for key, derivative in step_jacobians.items():
                 parameter_index_text, step_text = key.split(":")
                 parameter_index = int(parameter_index_text)
-                selected = step_jacobians[
-                    f"{parameter_index}:{min("
-                    + ",".join(
-                        f"{float(k.split(':')[1]):.12g}"
-                        for k in step_jacobians
-                        if int(k.split(":")[0]) == parameter_index
-                    )
-                    + "):.12g}"
+                parameter_steps = [
+                    (float(key.split(":")[1]), value)
+                    for key, value in step_jacobians.items()
+                    if int(key.split(":")[0]) == parameter_index
                 ]
+                smallest_step = min(parameter_steps, key=lambda pair: pair[0])[0]
+                selected = next(
+                    value for value_step, value in parameter_steps
+                    if np.isclose(value_step, smallest_step, rtol=1e-12, atol=0.0)
+                )
                 step_rows.append({
                     "alpha": alpha,
                     "hub_radius_ratio": hub_ratio,
@@ -119,7 +120,6 @@ def main():
                     target_speeds.index(round(float(speed), 12))
                     for speed in speeds
                 ]
-                start = np.asarray(indices) * args.modes
                 obs_indices = np.concatenate([
                     np.arange(index * args.modes, (index + 1) * args.modes)
                     for index in indices
