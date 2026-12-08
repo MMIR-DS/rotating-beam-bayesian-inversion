@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy.linalg import eig
+from scipy.linalg import cholesky, eig
 from scipy.optimize import linear_sum_assignment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,12 +35,20 @@ from reference.spectral_galerkin_reference import BeamParameters  # noqa: E402
 STRICT_GATE = 1e-8
 
 
-def _normalised_symmetric(rng, shape, target_norm):
-    raw = rng.standard_normal(shape)
-    raw = 0.5 * (raw + raw.T)
-    return raw * (
-        target_norm / max(np.linalg.norm(raw, "fro"), np.finfo(float).tiny)
-    )
+def _energy_metric_symmetric(matrix, rng):
+    """Return dX=L Z L.T with unit norm in the X-energy metric.
+
+    If X=L L.T and ||Z||_2=1, then
+    ||L^{-1} dX L^{-T}||_2 = 1. For epsilon<1, X+epsilon*dX
+    remains positive definite. This avoids perturbing the weakest stiffness
+    directions by an uncontrolled amount merely because the Frobenius norm
+    of X is dominated by its largest modes.
+    """
+    L = cholesky(matrix, lower=True, check_finite=True)
+    raw = rng.standard_normal(matrix.shape)
+    Z = 0.5 * (raw + raw.T)
+    Z /= max(np.linalg.norm(Z, 2), np.finfo(float).tiny)
+    return L @ Z @ L.T
 
 
 def _normalised_skew(rng, shape, target_norm):
@@ -54,8 +62,8 @@ def _normalised_skew(rng, shape, target_norm):
 def structured_directions(M, C, K, seed):
     """Create deterministic symmetric/symmetric/skew perturbation directions."""
     rng = np.random.default_rng(int(seed))
-    dM = _normalised_symmetric(rng, M.shape, np.linalg.norm(M, "fro"))
-    dK = _normalised_symmetric(rng, K.shape, np.linalg.norm(K, "fro"))
+    dM = _energy_metric_symmetric(M, rng)
+    dK = _energy_metric_symmetric(K, rng)
     dC = _normalised_skew(rng, C.shape, np.linalg.norm(C, "fro"))
     return dM, dC, dK
 
@@ -163,11 +171,15 @@ def run_case(omega, n_elements, epsilons, parameters, n_modes=4,
     norm_B = np.linalg.norm(baseline["B"], "fro")
     rows = []
     for epsilon in epsilons:
+        M_perturbed = M + epsilon * dM
+        C_perturbed = C + epsilon * dC
+        K_perturbed = K + epsilon * dK
+        # The energy-metric normalization guarantees SPD M/K for epsilon<1;
+        # assert this explicitly before the generalized eigensolve.
+        np.linalg.cholesky(M_perturbed)
+        np.linalg.cholesky(K_perturbed)
         perturbed = _solve_pencil(
-            M + epsilon * dM,
-            C + epsilon * dC,
-            K + epsilon * dK,
-            n_modes,
+            M_perturbed, C_perturbed, K_perturbed, n_modes
         )
         perturbed_shapes = []
         for q in perturbed["q_modes"]:
@@ -217,6 +229,8 @@ def run_case(omega, n_elements, epsilons, parameters, n_modes=4,
                 "matrix_perturbation_norm_relative_K": float(
                     np.linalg.norm(epsilon * dK, "fro") / np.linalg.norm(K, "fro")
                 ),
+                "mass_energy_metric_perturbation_norm_2": float(epsilon),
+                "stiffness_energy_metric_perturbation_norm_2": float(epsilon),
                 "baseline_frequency_rad_s": float(lam.imag * omega_ref),
                 "actual_frequency_shift_rad_s": float(actual_shift.imag * omega_ref),
                 "predicted_first_order_frequency_shift_rad_s": float(
@@ -304,7 +318,8 @@ def main():
         "model": "dimensionless recovered coupled Euler-Bernoulli Hermite FEM",
         "perturbation_type": (
             "Deterministic matrix perturbations preserving symmetric M/K "
-            "and skew-symmetric C; not physical uncertainty."
+            "and skew-symmetric C; M/K perturbations have unit relative "
+            "energy-metric operator norm before epsilon scaling; not physical uncertainty."
         ),
         "strict_gate": STRICT_GATE,
         "speeds_rad_s": args.speeds,
@@ -315,7 +330,7 @@ def main():
         "baseline_pencil_checks": baseline_rows,
         "perturbation_rows": all_rows,
         "interpretation_limits": [
-            "The same deterministic perturbation direction is scaled by epsilon; this is a local numerical stress test, not a statistical ensemble.",
+            "The same deterministic perturbation direction is scaled by epsilon; M/K directions are normalized in their own SPD energy metrics so M and K remain positive definite for epsilon<1. This is a local numerical stress test, not a statistical ensemble.",
             "First-order predictions use the generalized left/right eigenvectors of the baseline pencil.",
             "Perturbed roots are matched back to baseline branches using common-grid displacement MAC.",
             "The comparison is meaningful only while strict real-part, QEP-residual and conjugate-pair gates pass.",
