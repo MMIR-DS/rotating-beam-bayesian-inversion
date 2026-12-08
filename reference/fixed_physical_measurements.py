@@ -261,7 +261,7 @@ def fixed_physical_measurement_jacobians(
             for candidate_theta in (plus_theta, minus_theta):
                 candidate_targets = _dimensionless_targets(candidate_theta, physical_speeds)
                 candidate_grid = _tracking_grid(candidate_targets, tracking_step)
-                candidate_tracks = track_coupled_branches(
+                candidate_tracks = track_dimensionless_coupled_branches(
                     candidate_theta, candidate_grid, order, n_modes, "legendre"
                 )
                 mapping, scores, _ = _match_parameter_family(
@@ -330,11 +330,11 @@ def fixed_physical_measurement_jacobians(
     plus_grid, minus_grid = _tracking_grid(plus_ratio, tracking_step), _tracking_grid(minus_ratio, tracking_step)
     plus_eval = evaluate_branch_shape_observations(
         x, plus_ratio, plus_grid, sensors, order=order, n_modes=n_modes,
-        tracks=track_coupled_branches(x, plus_grid, order, n_modes, "legendre"),
+        tracks=track_dimensionless_coupled_branches(x, plus_grid, order, n_modes, "legendre"),
     )
     minus_eval = evaluate_branch_shape_observations(
         x, minus_ratio, minus_grid, sensors, order=order, n_modes=n_modes,
-        tracks=track_coupled_branches(x, minus_grid, order, n_modes, "legendre"),
+        tracks=track_dimensionless_coupled_branches(x, minus_grid, order, n_modes, "legendre"),
     )
     plus_tracks = align_parameter_tracks(baseline_tracks, plus_eval["tracks"])
     minus_tracks = align_parameter_tracks(baseline_tracks, minus_eval["tracks"])
