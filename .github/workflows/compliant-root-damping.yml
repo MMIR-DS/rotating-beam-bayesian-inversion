@@ -1,0 +1,51 @@
+name: Compliant Root and Damping Model
+# CI checks finite-difference convergence and idealized sensor-position sensitivity.
+
+on:
+  push:
+    branches: [stage5-root-compliance-damping]
+  pull_request:
+    branches: [stage4b-fixed-physical-shape]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run full test suite
+        run: python -m pytest -q
+      - name: Run compliant-root and damping numerical checks
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_damping_checks.py --output results/compliant_root_damping
+      - name: Run branch-aware compliant-root tracking diagnostic
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_branch_tracking.py --n-modes 8 --speed-step 0.05 --output results/compliant_root_branch_tracking
+      - name: Run fixed-physical-speed nuisance FIM pilot
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_nuisance_fim.py --output results/compliant_root_nuisance_fim
+      - name: Run compliant-root sensor-position sensitivity sweep
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_compliant_root_sensor_position_sweep.py --output results/compliant_root_sensor_sweep
+      - name: Upload numerical outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compliant-root-damping-python-${{ matrix.python-version }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 14

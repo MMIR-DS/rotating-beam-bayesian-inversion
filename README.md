@@ -10,8 +10,10 @@ Research code for independently reconstructing the rotating cantilever-beam form
 | Stage 2 — Audit legacy Python implementation | First-pass complete |
 | Stage 3A–3D — Independent FEM, spectral checks, mode tracking and baseline sweeps | Implemented; baseline studies complete |
 | Stage 3E — Independent discretization and model-form assessment | Complete for illustrative reconstructed Euler–Bernoulli numerical checks; no physical validation |
-| Stage 4A — Dimensionless forward observations and Jacobian checks | Exploratory speed-design and FEM mesh-bias studies implemented and inspected; physical operating envelope and branch-aware Jacobians remain open |
-| Stage 5 — Bayesian inverse identification | Deferred |
+| Stage 4A — Dimensionless forward observations and Jacobian checks | Speed-design, FEM mesh-bias and fixed-physical-speed Jacobian checks implemented; physical operating envelope and measurement calibration remain open |
+| Stage 4B — Branch-aware frequency and mode-shape observations | Implemented and numerically checked at fixed dimensionless and fixed physical speeds; idealized measurement assumptions remain |
+| Pre-Bayesian nuisance-model robustness — compliant root and support damping | Forward model and numerical checks validated; inverse identifiability pending |
+| Stage 5 — Bayesian inverse identification | Deferred until nuisance effects and discrepancy are assessed |
 | Stage 6 — Research synthesis and publication | Not started |
 
 ## Model scope
@@ -355,75 +357,96 @@ For the all-six-mode subset, median condition improves from approximately 333 at
 
 ### Interpretation and limitations
 
-The current result supports a practical conclusion within this reconstructed model: neither the bending-dominated subset nor the axial-dominated subset alone provides a well-conditioned three-parameter frequency-only inverse problem. Their information is complementary. In particular, bending-only observations leave the \(\\alpha\) coordinate extremely weak, while axial-only observations also produce near-collinearity and weak scale/hub information. A combined set of modal frequencies is much better conditioned.
+The perfect-clamp assumption can materially bias frequencies when support stiffness is not large relative to beam stiffness. Root compliance should therefore be tested as a nuisance parameter rather than silently fixed. The forward frequency-shift diagnostic is frequency-ordered; branch identity is checked separately below.
 
-This is not proof that a physical bending sensor can isolate these modal frequencies. The branch labels use zero-speed modal mass participation and numerical continuation; they do not model sensor placement, transfer functions, mode-shape measurement, excitation, damping, or practical peak-picking. The diagnostic holds dimensionless speed fixed and uses a single local finite-difference step per geometry parameter. The selected small steps are consistent with the earlier full-set step-size study, but subset-specific step-size convergence remains a follow-up robustness check. The model remains illustrative and simulation-only; root compliance and experimental validation are absent.
+The model covers both bending subsystems and the coupled axial/in-plane dynamics, with one common Kelvin–Voigt root relaxation time and isotropic transverse/rotational support stiffness. It omits distributed material damping, independent support loss factors, support mass/inertia, sensor transfer functions and experimental calibration.
 
-The next priority is to test whether the apparent complementarity persists under explicit measurement operators: first add mode-shape observation sensitivities at candidate beam locations, then compare frequency-only, mode-shape-only and combined observations. Do not yet start Bayesian sampling or claim a sensor layout.
+### Branch identity verification
+
+CI run [48103700666](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48103700666) passed the full test suite on Python 3.10, 3.11 and 3.12 and ran the branch-tracking diagnostic on Python 3.12. Artifact ID: 16184619951.
+
+The refined diagnostic used eight tracked modes and a dimensionless speed step of 0.05 over 0–3, for six parameter configurations, both subsystems, and root stiffness ratios 100, 1,000 and 100,000.
+
+- Minimum transition MAC across all 36 subsystem/configuration/stiffness cases: 0.9999947.
+- Minimum row-wise assignment margin: 0.9877.
+- Minimum zero-speed parameter-family match MAC across perturbations in log-frequency scale, hub ratio, alpha, root stiffness and support relaxation time: 0.9999863.
+- Frequency-order switches occurred only in the coupled subsystem for alpha=31.6 and root stiffness ratio 1,000, over speed intervals in the range 2.5–3.0 depending on hub ratio. MAC continuation remained near 1, showing that branch identity can be maintained while frequency order changes.
+- The earlier six-mode, 0.25-step sweep had produced very low MAC in these cases. Increasing the tracked set to eight modes and refining the speed grid resolved that ambiguity; the coarse diagnostic is not used for inverse derivatives.
+
+This is a numerical branch-identity result, not evidence that real sensors can observe or separate these modes. It also does not establish parameter identifiability.
+
+### Fixed-physical-speed nuisance FIM and mode-shape pilot
+
+CI run [48107335984](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48107335984) passed the full test suite on Python 3.10, 3.11 and 3.12 and ran the numerical diagnostics on Python 3.12. Artifact ID: 16189635547.
+
+The pilot used two illustrative cases (\(\alpha=31.6,70\), hub ratio0.1), root stiffness ratios \(\kappa_u=\kappa_v=\kappa_\theta=1000\), common physical support relaxation time \(t_r=10^{-3}\) s, order10, eight tracked modes, and five baseline dimensionless speed points \((0,0.5,1,2,3)\). Seven local parameters were considered: \((\log\omega_b,\bar a,\alpha,\log\kappa_u,\log\kappa_v,\log\kappa_\theta,\log t_r)\). All perturbations were evaluated at fixed physical speeds, with dimensionless target speeds recomputed for each parameter set.
+
+Observation scenarios:
+- Damped-frequency noise: relative \(10^{-3}\).
+- Modal damping-ratio noise: absolute \(10^{-3}\).
+- Normalized complex mode-shape noise: absolute \(10^{-3}\).
+- Parameter comparison scales: \((0.01,0.01,0.01\alpha,0.1,0.1,0.1,0.1)\).
+
+The shape operator uses idealized point displacements at \(x/L=(0.25,0.5,0.75,0.9)\), normalized by each modal component's spatial \(L^2\) norm over 401 points. Real and imaginary components are included. Coupled branches are classified at zero speed by axial/bending mass participation; mixed branches are omitted from this simple channel model. Out-of-plane branches use the flapwise displacement component. Mode phases are aligned to the baseline zero-speed branch.
+
+**Frequency and damping results**
+
+- Out-of-plane frequency-only and damping-only observations have formal rank5, because they do not depend on \(\alpha\) or axial root stiffness \(\kappa_u\).
+- Coupled frequency-only observations have rank7 but condition numbers 24,854 (\(\alpha=31.6\)) and 6,145 (\(\alpha=70\)).
+- Combined damped-frequency and damping-ratio observations have rank7 with condition numbers 3,160 and 1,511.
+- Without shape data, the strongest parameter correlation is between \(\alpha\) and \(\log\kappa_u\): -0.988 and -0.947.
+
+**Mode-shape and combined results**
+
+| Observation set | Rank (\(\alpha=31.6\)) | Condition (\(\alpha=31.6\)) | Rank (\(\alpha=70\)) | Condition (\(\alpha=70\)) |
+|---|---:|---:|---:|---:|
+| Coupled shape only | 7 | 840 | 7 | 5,965 |
+| Out-of-plane shape only | 5 | 1,017 | 5 | 1,017 |
+| Combined shape only | 7 | 901 | 7 | 7,456 |
+| Combined frequency + shape | 7 | 408 | 7 | 422 |
+| Combined frequency + damping + shape | 7 | 408 | 7 | 421 |
+
+Adding normalized shape observations substantially improved the local conditioning under these idealized assumptions. The \(\alpha\)–\(\log\kappa_u\) correlation fell to approximately -0.337 (\(\alpha=31.6\)) and -0.329 (\(\alpha=70\)) for frequency-plus-shape observations. Shape-only observations still had a strong \(\log\omega_b\)–\(\log t_r\) correlation (-0.972 and -0.982), so the combined measurement sets are more informative than shape-only.
+
+Branch-tracked and frequency-sorted Jacobians were identical for the selected five target speeds. This is design-specific and does not establish equivalence near all crossings. The baseline and perturbed branch tracking remained strong (minimum transition MAC about0.999995; minimum zero-speed parameter-match MAC about0.9999999).
+
+All Jacobian/FIM additivity checks passed: combined frequency+damping, frequency+shape, damping+shape and frequency+damping+shape FIMs equal the sums of their component FIMs to relative errors below \(6\times10^{-16}\).
 
 
-### Point mode-shape measurement-operator study — CI run 185
 
-The new `analysis/run_mode_shape_measurement_identifiability.py` diagnostic completed in [CI run 185](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48088003246). The full pytest matrix and numerical workflow passed on Python 3.10, 3.11 and 3.12; the point mode-shape diagnostic ran on Python 3.12. The diagnostic artifact was inspected from the Python 3.12 job.
+### Finite-difference step sensitivity
 
-The study used six illustrative parameter configurations (\\(\\alpha=31.6,70\\), \\(\\bar a=0.05,0.1,0.25\\)), six coupled branches, 15 target dimensionless speeds from 0 to 5, and four candidate point locations \\(x/L=0.25,0.5,0.75,0.9\\). Axial and in-plane displacement components were sampled as complex modal fields. Each field component was normalized by its spatial L2 norm over 401 points; phase was aligned to the corresponding baseline zero-speed branch. Branch class was assigned from axial mass fraction at rest (\\(\\geq0.8\\) axial, \\(\\leq0.2\\) bending); mixed branches were excluded. The finite-difference Jacobians used the declared standardized parameter scales \\((0.01,0.01,0.01\\alpha)\\), relative frequency-noise scenario \\(10^{-3}\\), and absolute normalized-shape-noise scenario \\(10^{-3}\\).
+CI run [48107785331](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48107785331) passed all three Python test matrices and ran a doubled-step comparison (2h versus h) for the seven-parameter fixed-physical-speed Jacobians. Artifact ID: 16190585167.
 
-Branch correspondence was stable in the tested cases: minimum continuation MAC was 0.9999732 and minimum zero-speed parameter-match MAC was effectively 1.0. This supports the numerical consistency of the tracked shape derivatives for these configurations; it is not a universal guarantee near every modal interaction.
+- Combined frequency+shape Jacobians changed by at most about 0.0033% across the two configurations; combined frequency+damping+shape showed the same order of stability.
+- Frequency-only Jacobians changed by at most about 0.0041%.
+- Shape-only Jacobians were more step-sensitive: up to 2.74% for α=31.6 and 0.103% for α=70. Damping-only Jacobians changed by up to 1.99% and 0.088%, respectively.
+- Minimum branch continuation MAC remained above0.999995, and parameter-family match MAC remained above0.999999.
 
-At fixed dimensionless speed, shape-only observations have formal rank 2, not 3, because normalized shapes are invariant to \\(\\log\\omega_b\\) under this convention. The identifiable-subspace condition numbers at maximum dimensionless speed 5, medians across the six configurations, were:
+The combined frequency+shape result is stable under this step-doubling check. Shape-only and damping-only sensitivities, especially the α derivative at α=31.6, deserve a finer step sweep before being treated as converged.
 
-| Observation set | Formal rank | Median identifiable-subspace condition |
-|---|---:|---:|
-| Shape-only, bending-channel shapes | 2 | 2.97 |
-| Shape-only, axial-channel shapes | 2 | 11.70 |
-| All six coupled frequencies only | 3 | 5.37 |
-| All six frequencies + bending-channel shapes | 3 | 5.35 |
-| All six frequencies + axial-channel shapes | 3 | 5.37 |
+### Sensor-position sensitivity screening
 
-The small change when all six frequencies are already observed is expected: those frequency observations are comparatively informative in this local design. Shape data have a larger effect when frequency observations are restricted. At maximum speed 5, adding bending-channel shapes reduced the median condition from about 2,155 to 312 for bending-dominated frequencies; adding axial-channel shapes reduced it from about 15,475 to 1,987 for axial-dominated frequencies. These remain formal local linear FIM diagnostics, not posterior uncertainty or evidence that a physical sensor can isolate the selected branches.
+CI run [48108455700](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48108455700) passed all three Python test matrices and ran a four-layout screening on Python 3.12. Artifact ID: 16190515395.
 
-Bending-channel shape finite-difference sensitivity was small across the tested steps (maximum relative changes about \\(2.9\\times10^{-4}\\) for the hub-ratio derivative and \\(8.1\\times10^{-5}\\) for alpha). Axial-channel shape derivatives were less stable for the tested hub step choices (maximum relative change about 1.07), so those derivatives should not be treated as step-converged. This is a reason to prioritize bending-channel and fixed-physical-speed robustness checks, not to discard the axial channel outright.
+The screening held the sensor count at four and compared baseline-spread \([0.25,0.5,0.75,0.9]\), tip-biased \([0.5,0.7,0.85,0.95]\), midspan \([0.2,0.4,0.6,0.8]\), and root-biased \([0.1,0.2,0.3,0.4]\) layouts. It used one illustrative configuration (\(\alpha=31.6,\bar a=0.1\)) and the same fixed-physical-speed, seven-parameter FIM assumptions.
 
-Important limitations: the point observations are idealized normalized displacement values, not calibrated sensor outputs. No sensor transfer function, spatial averaging, sensor noise covariance, damping, root compliance, excitation/observability, or experimental data is included. The four locations were evaluated together; no sensor-location optimization was performed. At fixed dimensionless speed, shape-only data cannot identify the frequency scale. The next controlled extension is to recompute shape sensitivities at fixed physical rotation speeds, where changing \\(\\omega_b\\) changes \\(\\bar\\Omega=\\Omega/\\omega_b\\). Bayesian sampling remains deferred.
+| Layout | Combined frequency + shape condition | Log-pseudodeterminant | Shape-only condition |
+|---|---:|---:|---:|
+| Baseline-spread | 408 | 39.764 | 901 |
+| Tip-biased | 273 | 37.290 | 568 |
+| Midspan | 367 | 40.867 | 1,025 |
+| Root-biased | 339 | 43.247 | 1,842 |
+
+No single layout dominates every criterion. Tip-biased sensors gave the best condition number for the combined frequency+shape set and the best shape-only condition. Root-biased sensors gave the highest log-pseudodeterminant and reduced the \(\alpha\)–\(\log\kappa_u\) correlation to about -0.199, but had the weakest shape-only condition. These are trade-offs within an idealized equal-noise point-sensor model, not physical placement recommendations.
 
 
-## Stage 4B — fixed-physical-speed mode-shape identifiability
+**Correction and limitations**
 
-The fixed-physical-speed extension was validated in [CI run 48095751702](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48095751702). The complete pytest matrix passed on Python 3.10, 3.11 and 3.12; the numerical diagnostic ran on Python 3.12. Its artifact (ID 16184725040) was inspected.
+An earlier combined-observation FIM pass mistakenly assigned the damping noise level to frequency rows; those combined FIM values were invalid and are superseded. The corrected mixed-noise implementation has regression tests for Jacobian and FIM additivity.
 
-Unlike the run-185 fixed-dimensionless-speed comparator, this study holds each baseline physical rotation speed \(\Omega_j\) fixed under parameter perturbations and recomputes \(\bar\Omega_j(\theta)=\Omega_j/\omega_b(\theta)\). It uses the dimensionless coupled QEP for branch tracking, preserving dimensionless modal coefficient vectors and the MAC mass metric while converting frequencies to physical rad/s. This avoids the scale-conditioning problem found in the first dimensional-QEP implementation.
+These are local linear FIM results under illustrative noise and parameter scales, not posterior uncertainty or experimental validation. The point-shape operator does not include sensor transfer functions, spatial averaging, sensor orientation/cross-axis sensitivity, excitation/observability, correlated noise or calibration. The assumed support model is isotropic in transverse/rotational stiffness with one common relaxation time. Formal rank7 does not imply a well-calibrated posterior or practical observability.
 
-The diagnostic covers six illustrative configurations (\(\alpha=31.6,70\), \(\bar a=0.05,0.1,0.25\)), six coupled branches, five equal-count speed designs with maxima 0.5, 1, 2, 3 and 5, and four candidate point locations \(x/L=0.25,0.5,0.75,0.9\). Baseline \(\omega_b=1\) is an illustrative numerical realization, so physical speeds are configuration-specific scenarios, not a recommended machine envelope. Branch components are selected from the zero-speed axial/bending mass participation classification. The parameter scales are \((0.01,0.01,0.01\alpha)\); frequency relative-noise and normalized-shape absolute-noise scenarios are both \(10^{-3}\), with independent whitening.
+Next: test finite-difference step convergence, vary sensor positions and shape-noise/covariance assumptions, and add realistic sensor observation operators before Bayesian inversion. The strong \(\alpha\)–axial-support correlation without shapes should remain a central model-identifiability caveat. Bayesian sampling remains deferred.
 
-### Numerical verification
-
-- Minimum selected branch-continuation/correspondence MAC across the six configurations: 0.9999732.
-- The independent log-\(\omega_b\) shape-derivative cross-check relative discrepancy ranged from approximately \(6.1\times10^{-5}\) to \(1.389\times10^{-3}\) (maximum 0.139%).
-- Across the tested finite-difference steps, maximum relative derivative changes were approximately 0.164% for the log-frequency shape derivative, 0.304% for the hub-ratio shape derivative, and 0.0454% for the alpha shape derivative. The frequency-derivative step changes were smaller (maximum approximately 0.0139% for hub ratio).
-- The regression test verifies that changing \(\omega_b\) scales physical frequencies while leaving dimensionless modal shapes invariant at fixed dimensionless speed.
-
-These checks support numerical consistency for the tested parameter and speed ranges; they do not prove global derivative convergence or robustness at untested modal interactions.
-
-### Local FIM results
-
-Median identifiable-subspace condition numbers across the six configurations:
-
-| Maximum baseline dimensionless speed | Frequency only | Shape only | Frequency + shape |
-|---:|---:|---:|---:|
-| 0.5 | 333.26 | 7.56 | 332.22 |
-| 1 | 84.87 | 7.69 | 84.60 |
-| 2 | 22.75 | 7.75 | 22.67 |
-| 3 | 11.08 | 7.83 | 11.05 |
-| 5 | 4.94 | 8.11 | 4.92 |
-
-All three observation strategies were formally rank 3 in all tested configurations and speed designs. At maximum speed 5, the median condition numbers were 4.94 (frequency-only), 8.11 (shape-only), and 4.92 (combined). The combined condition changes little because the frequency-only Jacobian is already well-conditioned at the upper tested speeds under the declared scales and noise assumptions. Shape-only observations now carry local information about \(\log\omega_b\): at fixed physical speed, changing \(\omega_b\) changes the dimensionless operating speed and therefore the normalized mode shape. This contrasts with the fixed-dimensionless-speed result in run 185, where shape-only rank was 2 because normalized shapes were invariant to the frequency scale.
-
-This is a conditional local identifiability result, not a posterior uncertainty statement. Formal rank does not establish practical identifiability under real sensors, and the relative-frequency and absolute normalized-shape noise assumptions are not yet calibrated or necessarily comparable. The results are sensitive to the observation normalization, selected parameter scales, branch classification and likelihood covariance.
-
-### Scope and next work
-
-The operators remain idealized normalized point-displacement observations, not calibrated sensors. Four positions were evaluated together; no sensor optimization, spatial averaging, transfer function, excitation/observability analysis, correlated measurement covariance, damping, root compliance or experimental data is included. The model remains the reconstructed Euler–Bernoulli axial/in-plane subsystem.
-
-Next, introduce defensible nuisance/model-form terms for root compliance and damping and define how they enter the modal observation likelihood. Before Bayesian sampling, test whether the three structural parameters remain identifiable when these nuisance effects are included, and distinguish parameter uncertainty from discretization and model-form discrepancy. Bayesian inversion remains deferred.
-
-Implementation: `reference/fixed_physical_measurements.py`, `analysis/run_fixed_physical_mode_shape_identifiability.py`, `tests/test_fixed_physical_measurements.py`, and `.github/workflows/fixed-physical-mode-shapes.yml`. Latest validated code commit: `499ae8fcbab4793ea0c8e49fc7bb13bc4d05d9e4`. Draft PR #3 remains open and unmerged.
+Implementation: reference/compliant_root_rotating_beam.py, reference/compliant_root_mode_tracking.py, reference/compliant_root_inverse.py, analysis/run_compliant_root_damping_checks.py, analysis/run_compliant_root_branch_tracking.py, analysis/run_compliant_root_nuisance_fim.py, analysis/run_compliant_root_sensor_position_sweep.py, tests/test_compliant_root_rotating_beam.py, tests/test_compliant_root_mode_tracking.py, tests/test_compliant_root_inverse.py, and .github/workflows/compliant-root-damping.yml. Validated shape/FIM CI run 48107335984 passed all three Python versions; artifact ID 16189635547. Draft PR #4 remains open and unmerged.
