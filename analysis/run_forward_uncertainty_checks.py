@@ -165,7 +165,7 @@ def fem_generalized_spectrum(system, n_modes):
 def fem_spectral_crosscheck(
     speeds, orders, meshes, basis_families, parameters, n_modes=3
 ):
-    """Compare spectral frequencies with generalized-pencil Hermite FEM."""
+    """Compare spectral frequencies with h-refined Hermite FEM using two solvers."""
     rows = []
     fem_cache = {}
     for omega in speeds:
@@ -189,11 +189,21 @@ def fem_spectral_crosscheck(
             }
 
     ordered_meshes = sorted(meshes)
-    finest_mesh = ordered_meshes[-1]
-    previous_mesh = ordered_meshes[-2]
     for omega in speeds:
-        finest = fem_cache[(float(omega), int(finest_mesh))]["generalized"]
-        previous = fem_cache[(float(omega), int(previous_mesh))]["generalized"]
+        # Prefer the production state-space FEM solver when it passes its gate;
+        # otherwise use the generalized QEP result if that solver passes.
+        selected = None
+        for ne in reversed(ordered_meshes):
+            entry = fem_cache[(float(omega), int(ne))]
+            if isinstance(entry["state_space"], list):
+                selected = (ne, "state-space", entry["state_space"])
+                break
+            if "frequencies" in entry["generalized"]:
+                selected = (
+                    ne, "generalized-QEP", entry["generalized"]["frequencies"]
+                )
+                break
+
         for family in basis_families:
             for order in orders:
                 for mass_normalize in (False, True):
@@ -202,8 +212,6 @@ def fem_spectral_crosscheck(
                         "basis_family": family,
                         "spectral_order": int(order),
                         "mass_normalize": bool(mass_normalize),
-                        "fem_finest_elements": int(finest_mesh),
-                        "fem_solver": "generalized QEP pencil",
                     }
                     try:
                         model = SpectralGalerkinRotatingBeam(
@@ -216,40 +224,59 @@ def fem_spectral_crosscheck(
                         spectral = np.sort(values.imag)
                         row["status"] = "compared"
                         row["spectral_mode3_rad_s"] = float(spectral[2])
-                        if isinstance(finest, dict) and "error" in finest:
-                            row["fem_status"] = "finest_mesh_rejected"
-                            row["fem_error"] = finest["error"]
+                        if selected is None:
+                            row["fem_status"] = "all_meshes_rejected"
                         else:
+                            ref_mesh, ref_solver, ref_freq = selected
                             row["fem_status"] = "available"
-                            fem_freq = finest["frequencies"]
-                            row["fem_mode3_rad_s"] = float(fem_freq[2])
-                            row["relative_error_vs_finest_fem"] = float(
-                                abs(spectral[2] - fem_freq[2]) / abs(fem_freq[2])
+                            row["fem_reference_mesh"] = int(ref_mesh)
+                            row["fem_solver"] = ref_solver
+                            row["fem_mode3_rad_s"] = float(ref_freq[2])
+                            row["relative_error_vs_fem"] = float(
+                                abs(spectral[2] - ref_freq[2]) / abs(ref_freq[2])
                             )
-                            row["fem_qep_residual"] = finest["max_selected_qep_residual"]
-                            row["fem_scaled_real_part"] = finest["max_scaled_real_part"]
-                        if (
-                            isinstance(previous, dict) and "error" in previous
-                        ) or (
-                            isinstance(finest, dict) and "error" in finest
-                        ):
-                            row["fem_mesh_change"] = None
-                        else:
-                            prev_freq = previous["frequencies"][2]
-                            fine_freq = finest["frequencies"][2]
-                            row["fem_mesh_change"] = float(
-                                abs(fine_freq - prev_freq) / abs(fine_freq)
-                            )
-                        state_space = fem_cache[(float(omega), int(finest_mesh))]["state_space"]
-                        row["fem_state_space_status"] = (
-                            "rejected" if isinstance(state_space, dict) else "accepted"
-                        )
-                        if isinstance(state_space, dict):
-                            row["fem_state_space_error"] = state_space["error"]
-                        else:
-                            row["fem_state_space_relative_difference"] = float(
-                                abs(state_space[2] - finest["frequencies"][2])
-                                / abs(finest["frequencies"][2])
+                            lower_meshes = [
+                                ne for ne in ordered_meshes if ne < ref_mesh
+                            ]
+                            if lower_meshes:
+                                lower_mesh = max(lower_meshes)
+                                lower_entry = fem_cache[(float(omega), lower_mesh)]
+                                lower_freq = lower_entry[ref_solver.replace("-", "_")]
+                                if ref_solver == "generalized-QEP":
+                                    lower_freq = lower_entry["generalized"].get("frequencies")
+                                if isinstance(lower_freq, list):
+                                    row["fem_mesh_change"] = float(
+                                        abs(ref_freq[2] - lower_freq[2]) / abs(ref_freq[2])
+                                    )
+                                else:
+                                    row["fem_mesh_change"] = None
+                            else:
+                                row["fem_mesh_change"] = None
+
+                            ref_entry = fem_cache[(float(omega), int(ref_mesh))]
+                            generalized = ref_entry["generalized"]
+                            state_space = ref_entry["state_space"]
+                            if (
+                                "frequencies" in generalized
+                                and isinstance(state_space, list)
+                            ):
+                                row["fem_solver_relative_difference"] = float(
+                                    abs(
+                                        generalized["frequencies"][2]
+                                        - state_space[2]
+                                    ) / abs(state_space[2])
+                                )
+                                row["fem_generalized_qep_residual"] = (
+                                    generalized["max_selected_qep_residual"]
+                                )
+                            else:
+                                row["fem_solver_relative_difference"] = None
+                                row["fem_generalized_status"] = (
+                                    generalized.get("error")
+                                    if isinstance(generalized, dict) else None
+                                )
+                            row["fem_state_space_status"] = (
+                                "accepted" if isinstance(state_space, list) else "rejected"
                             )
                     except Exception as exc:
                         row["status"] = "spectral_rejected"
@@ -339,9 +366,9 @@ def main():
         "max_observed_perturbation_shift": max(
             r["relative_observed_shift"] for r in perturbation_rows
         ),
-        "max_spectral_vs_finest_fem_error": max(
-            (r["relative_error_vs_finest_fem"] for r in crosscheck_rows
-             if r.get("relative_error_vs_finest_fem") is not None),
+        "max_spectral_vs_fem_error": max(
+            (r["relative_error_vs_fem"] for r in crosscheck_rows
+             if r.get("relative_error_vs_fem") is not None),
             default=None,
         ),
         "max_fem_mesh_change": max(
