@@ -30,8 +30,10 @@ def test_compliant_root_matrix_structure_and_positive_support_energy():
     np.testing.assert_allclose(Kroot, Kroot.T, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(Croot, 0.01 * Kroot, rtol=1e-13, atol=1e-13)
     assert np.min(eigvalsh(M)) > 0.0
-    assert np.min(eigvalsh(Kroot)) >= -1e-10
-    assert np.min(eigvalsh(Croot)) >= -1e-10
+    root_scale = max(1.0, float(np.max(np.abs(eigvalsh(Kroot)))))
+    psd_tolerance = 1e-12 * root_scale
+    assert np.min(eigvalsh(Kroot)) >= -psd_tolerance
+    assert np.min(eigvalsh(Croot)) >= -0.01 * psd_tolerance
 
 
 def test_zero_root_loss_recovers_conservative_spectrum():
