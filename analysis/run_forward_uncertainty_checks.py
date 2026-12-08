@@ -91,6 +91,7 @@ def structured_perturbation_probe(
                 "omega_rad_s": float(omega),
                 "spectral_order": int(order),
                 "basis_family": basis_family,
+                "perturbation_seed": int(seed),
                 "epsilon": float(epsilon),
                 "mode": mode_number,
                 "baseline_frequency_rad_s": float(lam.imag),
@@ -183,11 +184,12 @@ def main():
                         default=[8, 16, 32])
     parser.add_argument("--perturbation-epsilons", type=float, nargs="+",
                         default=[1e-8, 1e-6, 1e-4])
+    parser.add_argument("--perturbation-repeats", type=int, default=3)
     parser.add_argument("--crosscheck-speeds", type=float, nargs="+",
                         default=[100.0, 250.0, 500.0])
     parser.add_argument("--crosscheck-orders", type=int, nargs="+",
                         default=[16, 24, 32])
-    parser.add_argument("--meshes", type=int, nargs="+", default=[16, 32, 64])
+    parser.add_argument("--meshes", type=int, nargs="+", default=[32, 64, 128])
     parser.add_argument("--n-modes", type=int, default=3)
     args = parser.parse_args()
 
@@ -202,14 +204,18 @@ def main():
     parameters.validate()
     args.output.mkdir(parents=True, exist_ok=True)
 
+    if args.perturbation_repeats < 1:
+        parser.error("perturbation-repeats must be at least one")
     perturbation_rows = []
     for family in ("legendre", "jacobi"):
         for omega in args.perturbation_speeds:
             for order in args.perturbation_orders:
-                perturbation_rows.extend(structured_perturbation_probe(
-                    omega, order, family, parameters,
-                    args.perturbation_epsilons, args.n_modes,
-                ))
+                for repeat in range(args.perturbation_repeats):
+                    perturbation_rows.extend(structured_perturbation_probe(
+                        omega, order, family, parameters,
+                        args.perturbation_epsilons, args.n_modes,
+                        seed=20261208 + 1000 * repeat,
+                    ))
 
     crosscheck_rows, fem_cache = fem_spectral_crosscheck(
         args.crosscheck_speeds, args.crosscheck_orders, args.meshes,
@@ -223,6 +229,8 @@ def main():
         ),
         "hub_radius_m": args.hub_radius,
         "perturbation_cases": len(perturbation_rows),
+        "perturbation_repeats": args.perturbation_repeats,
+        "perturbation_seed_policy": "20261208 + 1000 * repeat index",
         "crosscheck_cases": len(crosscheck_rows),
         "perturbation_rows": perturbation_rows,
         "crosscheck_rows": crosscheck_rows,
