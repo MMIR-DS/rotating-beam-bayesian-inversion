@@ -91,6 +91,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_coarse_mesh_parameter_bias.py --output results/coarse_mesh_parameter_bias
 
+      - name: Compare fixed physical and dimensionless speed identifiability
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_fixed_physical_speed_identifiability.py --output results/fixed_physical_speed
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
