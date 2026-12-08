@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# Numerical sweep checks matched clamped/free-root trial subspaces and full-spectrum stability.
+# CI also validates branch-aware continuation and parameter-family mode matching.
 
 on:
   push:
