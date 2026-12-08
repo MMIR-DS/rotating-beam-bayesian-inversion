@@ -387,16 +387,28 @@ def compliant_root_fixed_physical_jacobians(
     metrics = {}
     for name in observation_names:
         observation = baseline_observations[name]
-        if name.endswith("_frequency"):
-            sigma = relative_frequency_noise * observation
-        elif name.endswith("_damping"):
-            sigma = np.full(observation.size, absolute_damping_ratio_noise)
-        else:
+        if name == "combined_frequency_damping":
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
                 np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
             ))
+        elif name.endswith("_frequency"):
+            sigma = relative_frequency_noise * observation
+        elif name.endswith("_damping"):
+            sigma = np.full(observation.size, absolute_damping_ratio_noise)
+        else:
+            raise ValueError(f"unhandled observation set: {name}")
         metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+
+    separate_fim_sum = (
+        np.asarray(metrics["combined_frequency"]["standardized_fim"])
+        + np.asarray(metrics["combined_damping"]["standardized_fim"])
+    )
+    combined_fim = np.asarray(metrics["combined_frequency_damping"]["standardized_fim"])
+    diagnostics["combined_fim_stack_relative_error"] = float(
+        np.linalg.norm(combined_fim - separate_fim_sum)
+        / max(np.linalg.norm(separate_fim_sum), 1e-30)
+    )
 
     return {
         "baseline_observations": baseline_observations,
