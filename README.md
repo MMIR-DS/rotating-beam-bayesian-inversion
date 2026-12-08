@@ -427,3 +427,31 @@ The operators remain idealized normalized point-displacement observations, not c
 Next, introduce defensible nuisance/model-form terms for root compliance and damping and define how they enter the modal observation likelihood. Before Bayesian sampling, test whether the three structural parameters remain identifiable when these nuisance effects are included, and distinguish parameter uncertainty from discretization and model-form discrepancy. Bayesian inversion remains deferred.
 
 Implementation: `reference/fixed_physical_measurements.py`, `analysis/run_fixed_physical_mode_shape_identifiability.py`, `tests/test_fixed_physical_measurements.py`, and `.github/workflows/fixed-physical-mode-shapes.yml`. Latest validated code commit: `499ae8fcbab4793ea0c8e49fc7bb13bc4d05d9e4`. Draft PR #3 remains open and unmerged.
+
+
+## Pre-Bayesian nuisance model — compliant root and support damping
+
+A separate dimensionless forward model adds finite root compliance and Kelvin–Voigt support damping to the coupled axial/in-plane Euler–Bernoulli subsystem. The original clamped, undamped reference model remains unchanged.
+
+Dimensionless root spring ratios are \(\kappa_u=k_uL/(EA)\), \(\kappa_v=k_vL^3/(EI)\), and \(\kappa_\theta=k_\theta L/(EI)\). Unconstrained Legendre trial functions allow nonzero axial/transverse root displacement and bending slope. A common physical support relaxation time \(t_r=c_i/k_i\) (seconds) gives \(\bar C_{root}=\omega_b t_r\bar K_{root}\). This is an intentionally compact nuisance model: support damping only, one shared relaxation time, and no distributed material damping or out-of-plane extension.
+
+### Numerical verification
+
+CI run [48101527339](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48101527339) passed the full test suite on Python 3.10, 3.11 and 3.12 and ran the numerical diagnostic on Python 3.12. Artifact ID: 16185799489.
+
+The diagnostic covered six illustrative configurations (\(\alpha=31.6,70\), \(\bar a=0.05,0.1,0.25\)), order 16, six coupled modes, root stiffness ratios from 10 to \(10^7\), dimensionless speeds 0 to 1, and physical support relaxation-time scenarios 0 to 0.01 s.
+
+- **Rigid-root limit:** at zero speed and zero support damping, the maximum relative difference between the first six frequency-ordered modes and the clamped spectral reference decreased from 69.17% at \(\kappa=10\) to 0.00402% at \(\kappa=10^7\), across the six configurations. The trend is monotone over the tested sequence. This is a finite-order penalty-limit check, not an exact infinite-stiffness proof.
+- **Finite compliance:** for the tested speed range and \(\kappa=10^3\), the maximum absolute frequency shift relative to the clamped model reached 26.16%; for \(\kappa=100\), it reached 45.14%. These are illustrative dimensionless support scenarios, not calibrated mount stiffnesses. Frequency-order comparison was used; branch MAC tracking was not part of this preliminary diagnostic.
+- **Support damping:** at \(\bar\Omega=0.5\), \(\kappa_u=\kappa_v=\kappa_\theta=100\), and \(t_r=0.01\) s, the six modal damping ratios ranged from approximately 0.190% to 4.468%. At \(t_r=0\), eigenvalue real parts were at numerical zero. These scenarios demonstrate mode-dependent damping under the selected support-loss model; they are not measured damping values.
+- **QEP residuals:** maximum normalized residuals were approximately \(4.9\times10^{-16}\) for the zero-speed stiffness sweep, \(8.1\times10^{-14}\) for the finite-compliance speed sweep, and \(1.5\times10^{-11}\) for the damping sweep.
+
+### Interpretation and limitations
+
+The perfect-clamp assumption can materially bias frequencies when dimensionless support stiffness is not large. This is precisely why root stiffness should be tested as a nuisance parameter rather than silently fixed. However, the current result is only a forward-model verification. It does not show that the support parameters are identifiable from the available frequency/shape observations, nor that the tested stiffness or relaxation-time scenarios describe a real beam fixture.
+
+The model is limited to the coupled axial/in-plane subsystem and a common Kelvin–Voigt root relaxation time. It omits distributed material damping, independent support loss factors, support mass/inertia, out-of-plane modes, sensor transfer functions, experimental calibration and branch-aware shape comparison. The first diagnostic compares frequency-ordered spectra and does not resolve modal identity through possible crossings.
+
+Next: add branch-aware compliant-root mode tracking, extend the support model to out-of-plane bending, and quantify local FIM confounding between \((\log\omega_b,\bar a,\alpha)\) and the root stiffness/relaxation-time nuisance parameters. Only then decide whether a richer damping model or Bayesian inversion is warranted. No Bayesian sampling has started.
+
+Implementation: reference/compliant_root_rotating_beam.py, analysis/run_compliant_root_damping_checks.py, tests/test_compliant_root_rotating_beam.py, and .github/workflows/compliant-root-damping.yml. Draft PR #4 remains open and unmerged.
