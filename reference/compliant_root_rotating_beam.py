@@ -1,8 +1,9 @@
 """Dimensionless rotating-beam model with a compliant, damped root.
 
 This is a separate model-form extension. The recovered clamped, undamped
-reference model is not modified. The first implementation covers the coupled
-axial/in-plane subsystem; the out-of-plane extension is intentionally deferred.
+reference model is not modified. The coupled axial/in-plane and separate out-of-plane subsystems are both
+implemented. The same transverse/rotational support stiffnesses are assumed
+for both bending planes (isotropic root support).
 
 Root springs are represented by boundary energy terms. A common Kelvin-Voigt
 support relaxation time multiplies the root-spring stiffness matrix to form
@@ -48,7 +49,7 @@ def _integrate(left, right, weights):
 
 
 class DimensionlessCompliantRootBeam:
-    """Coupled axial/in-plane EB model with translational/rotational root springs.
+    """Dimensionless EB model with compliant root for both bending subsystems.
 
     Parameters
     ----------
@@ -61,7 +62,7 @@ class DimensionlessCompliantRootBeam:
     root_transverse_ratio : k_v L**3/(E I)
         Dimensionless in-plane transverse root translation stiffness.
     root_rotation_ratio : k_theta L/(E I)
-        Dimensionless in-plane root rotation stiffness.
+        Dimensionless root rotation stiffness, shared by both bending planes.
     root_relaxation_time : c_i/k_i [s]
         Common physical Kelvin-Voigt support relaxation time in seconds. Its
         dimensionless value is omega_b * root_relaxation_time, so the damping
@@ -180,6 +181,76 @@ class DimensionlessCompliantRootBeam:
             "K_elastic": K_elastic,
             "K_root": Kroot,
             "K_geometric": Kgeo,
+        }
+
+
+    def out_of_plane_matrices(self):
+        """Return M, C_root, K, K_elastic and K_root for out-of-plane bending.
+
+        The transverse and rotational root stiffness ratios are shared with
+        the in-plane subsystem, representing an isotropic support assumption.
+        """
+        om = self.omega_bar
+        w = self.weights
+        M = _integrate(self.v, self.v, w)
+        Kbeam = _integrate(self.v_xixi, self.v_xixi, w)
+        Kgeo = om**2 * _integrate(
+            self.v_xi, self.v_xi, w * self.tension_shape
+        )
+        Kroot = (
+            self.root_transverse_ratio * np.outer(self.v_root, self.v_root)
+            + self.root_rotation_ratio * np.outer(
+                self.v_slope_root, self.v_slope_root
+            )
+        )
+        K_elastic = Kbeam + Kroot
+        K = K_elastic + Kgeo
+        Croot = self.parameters.omega_b * self.root_relaxation_time * Kroot
+        return {
+            "M": M,
+            "C_root": Croot,
+            "C": Croot,
+            "K": K,
+            "K_elastic": K_elastic,
+            "K_root": Kroot,
+            "K_geometric": Kgeo,
+        }
+
+    def out_of_plane_eigenpairs(
+        self, n_modes: int = 6, stability_tolerance: float = 2e-7
+    ):
+        """Solve the damped out-of-plane QEP and return positive-imaginary roots."""
+        if n_modes < 1:
+            raise ValueError("n_modes must be positive")
+        matrices = self.out_of_plane_matrices()
+        left, right = self._state_pencil(
+            matrices["M"], matrices["C"], matrices["K"]
+        )
+        values, vectors = eig(left, right, right=True)
+        positive = np.flatnonzero(
+            np.isfinite(values) & (values.imag > 1e-9)
+        )
+        positive = positive[np.argsort(values[positive].imag)][:n_modes]
+        if positive.size < n_modes:
+            raise RuntimeError("out-of-plane damped QEP returned too few modes")
+        roots = values[positive]
+        scaled_growth = roots.real / np.maximum(1.0, np.abs(roots))
+        if float(np.max(scaled_growth)) > stability_tolerance:
+            raise RuntimeError("out-of-plane QEP has an unstable growing mode")
+        modes = vectors[:matrices["M"].shape[0], positive].copy()
+        modal_mass = np.real(
+            np.diag(modes.conj().T @ matrices["M"] @ modes)
+        )
+        if np.any(modal_mass <= 0):
+            raise RuntimeError("out-of-plane QEP returned nonpositive modal mass")
+        modes /= np.sqrt(modal_mass)[None, :]
+        return {
+            "eigenvalues": roots,
+            "frequencies": roots.imag.copy(),
+            "decay_rates": -roots.real,
+            "damping_ratios": -roots.real / np.abs(roots),
+            "modes": modes,
+            "matrices": matrices,
         }
 
     @staticmethod
