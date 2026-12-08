@@ -67,6 +67,7 @@ def main():
                 "branch_classes": diag["branch_classes"],
                 "selected_branch_count": diag["selected_branch_count"],
                 "selected_steps": diag["selected_steps"],
+                "finite_difference_step_sensitivity": diag["finite_difference_step_sensitivity"],
                 "step_results": diag["step_results"],
             })
             n_speed = len(union_speeds)
