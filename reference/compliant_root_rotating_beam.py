@@ -262,6 +262,47 @@ class DimensionlessCompliantRootBeam:
             "matrices": matrices,
         }
 
+
+    def evaluate_coupled_mode_shapes(self, x, coefficients):
+        """Evaluate supplied coupled [axial, in-plane] modal columns at x/L.
+
+        Returns a complex array with shape (n_points, 2, n_modes), where the
+        second axis is [u, v]. Column order and phase are preserved.
+        """
+        positions = np.atleast_1d(np.asarray(x, dtype=float))
+        if positions.ndim != 1 or np.any(~np.isfinite(positions)):
+            raise ValueError("x must be a finite one-dimensional position array")
+        if np.any(positions < 0.0) or np.any(positions > 1.0):
+            raise ValueError("dimensionless positions x/L must lie in [0,1]")
+        modes = np.asarray(coefficients, dtype=complex)
+        if modes.ndim == 1:
+            modes = modes[:, None]
+        expected = self.order_u + self.order_v
+        if modes.ndim != 2 or modes.shape[0] != expected:
+            raise ValueError("coupled coefficient rows must match the model DOF count")
+        xi = 2.0 * positions - 1.0
+        u_basis = _free_legendre_basis(self.order_u, xi)[0]
+        v_basis = _free_legendre_basis(self.order_v, xi)[0]
+        u = u_basis @ modes[:self.order_u, :]
+        v = v_basis @ modes[self.order_u:, :]
+        return np.stack((u, v), axis=1)
+
+    def evaluate_out_of_plane_mode_shapes(self, x, coefficients):
+        """Evaluate supplied out-of-plane modal columns at dimensionless x/L."""
+        positions = np.atleast_1d(np.asarray(x, dtype=float))
+        if positions.ndim != 1 or np.any(~np.isfinite(positions)):
+            raise ValueError("x must be a finite one-dimensional position array")
+        if np.any(positions < 0.0) or np.any(positions > 1.0):
+            raise ValueError("dimensionless positions x/L must lie in [0,1]")
+        modes = np.asarray(coefficients, dtype=complex)
+        if modes.ndim == 1:
+            modes = modes[:, None]
+        if modes.ndim != 2 or modes.shape[0] != self.order_v:
+            raise ValueError("out-of-plane coefficient rows must match bending DOFs")
+        xi = 2.0 * positions - 1.0
+        basis = _free_legendre_basis(self.order_v, xi)[0]
+        return basis @ modes
+
     @staticmethod
     def _state_pencil(M, C, K):
         n = M.shape[0]
