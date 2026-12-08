@@ -1,5 +1,5 @@
 name: Compliant Root and Damping Model
-# CI refines speed resolution, validates branch identity, and runs the nuisance-FIM pilot.
+# CI validates fixed-physical-speed nuisance Jacobians and branch-aware observation alignment.
 
 on:
   push:
