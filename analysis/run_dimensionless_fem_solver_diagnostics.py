@@ -177,7 +177,7 @@ def main():
         "rows": rows,
     }, indent=2), encoding="utf-8")
     print(json.dumps({
-        "output": str(output.relative_to(ROOT)),
+        "output": str(output.resolve().relative_to(ROOT)),
         "cases": len(rows),
         "accepted": sum(r["status"] == "accepted" for r in rows),
         "rejected": sum(r["status"] != "accepted" for r in rows),
