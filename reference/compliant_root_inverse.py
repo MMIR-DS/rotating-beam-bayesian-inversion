@@ -442,6 +442,13 @@ def compliant_root_fixed_physical_jacobians(
     """
     base = np.asarray(psi, dtype=float)
     theta, root, relaxation_time = unpack_parameters(base)
+    for noise_name, noise_value in (
+        ("relative_frequency_noise", relative_frequency_noise),
+        ("absolute_damping_ratio_noise", absolute_damping_ratio_noise),
+        ("absolute_shape_noise", absolute_shape_noise),
+    ):
+        if not np.isfinite(noise_value) or noise_value <= 0:
+            raise ValueError(f"{noise_name} must be positive and finite")
     speeds_bar = np.asarray(baseline_dimensionless_speeds, dtype=float)
     if speeds_bar.ndim != 1 or speeds_bar.size == 0 or np.any(~np.isfinite(speeds_bar)):
         raise ValueError("baseline dimensionless speeds must be a nonempty finite vector")
@@ -643,6 +650,14 @@ def compliant_root_fixed_physical_jacobians(
             - shape_fim
         ) / max(np.linalg.norm(frequency_shape_fim), 1e-30)
     )
+    damping_shape_fim = np.asarray(metrics["combined_damping_shape"]["standardized_fim"])
+    diagnostics["damping_shape_fim_stack_relative_error"] = float(
+        np.linalg.norm(
+            damping_shape_fim
+            - np.asarray(metrics["combined_damping"]["standardized_fim"])
+            - shape_fim
+        ) / max(np.linalg.norm(damping_shape_fim), 1e-30)
+    )
     all_three_fim = np.asarray(metrics["combined_frequency_damping_shape"]["standardized_fim"])
     expected_all_three = (
         np.asarray(metrics["combined_frequency"]["standardized_fim"])
@@ -652,6 +667,12 @@ def compliant_root_fixed_physical_jacobians(
     diagnostics["frequency_damping_shape_fim_stack_relative_error"] = float(
         np.linalg.norm(all_three_fim - expected_all_three)
         / max(np.linalg.norm(expected_all_three), 1e-30)
+    )
+    diagnostics["coupled_shape_component_labels"] = (
+        baseline_details["shape_components"]["coupled"].tolist()
+    )
+    diagnostics["coupled_shape_axial_mass_fractions"] = (
+        baseline_details["shape_component_fractions"]["coupled"].tolist()
     )
     diagnostics["branch_vs_sorted_frequency_jacobian_relative_difference"] = float(
         np.linalg.norm(
