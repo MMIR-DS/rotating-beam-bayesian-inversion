@@ -21,7 +21,7 @@ def test_coupled_compliant_root_branches_track_across_speed():
         root_relaxation_time=1e-3,
     )
     assert result["frequencies"].shape == (5, 4)
-    assert result["modes"].shape == (5, 21, 4)
+    assert result["modes"].shape == (5, 19, 4)
     assert result["transition_mac"].shape == (5, 4)
     assert np.min(result["transition_mac"][1:]) >= 0.5
     assert np.all(result["frequencies"] > 0.0)
