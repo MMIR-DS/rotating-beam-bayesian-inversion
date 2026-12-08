@@ -63,7 +63,8 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 python analysis/run_mode_sweep.py --output results/mode_sweep
 python analysis/run_model_form_comparison.py
-python analysis/run_spectral_refinement.py --output results/spectral_refinement\npython analysis/run_spectral_conditioning.py --output results/spectral_conditioning
+python analysis/run_spectral_refinement.py --output results/spectral_refinement
+python analysis/run_spectral_refinement.py --mass-normalize --output results/spectral_refinement_mass_normalized\npython analysis/run_spectral_conditioning.py --output results/spectral_conditioning
 ```
 
 The p-refinement and conditioning scripts compare Legendre and Jacobi bases by default. The default hub radius is zero for the mode-sweep and p-refinement scripts unless explicitly supplied. Replace it with a sourced physical value before interpreting results as representative of a particular rotor.
