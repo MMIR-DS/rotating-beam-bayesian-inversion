@@ -78,10 +78,17 @@ def run_configuration(alpha, hub_ratio, order, n_modes, speeds):
                 root_transverse_ratio=stiffness,
                 root_rotation_ratio=stiffness,
                 root_relaxation_time=1e-3,
-                minimum_mac=0.5,
+                minimum_mac=0.0,
             )
             identity = np.arange(n_modes)
             raw = result["raw_frequency_order_indices"]
+            transition = result["transition_mac"][1:]
+            minimum_location = np.unravel_index(
+                int(np.argmin(transition)), transition.shape
+            )
+            minimum_mac = float(transition[minimum_location])
+            minimum_mac_speed = float(speeds[minimum_location[0] + 1])
+            minimum_mac_branch = int(minimum_location[1])
             order_switch_rows = [
                 int(i) for i in range(1, len(speeds))
                 if not np.array_equal(raw[i], identity)
@@ -89,7 +96,11 @@ def run_configuration(alpha, hub_ratio, order, n_modes, speeds):
             rows.append({
                 "subsystem": subsystem,
                 "root_stiffness_ratio": stiffness,
-                "minimum_transition_mac": float(np.min(result["transition_mac"][1:])),
+                "minimum_transition_mac": minimum_mac,
+                "minimum_transition_mac_speed": minimum_mac_speed,
+                "minimum_transition_mac_branch": minimum_mac_branch,
+                "passes_mac_0_5_gate": bool(minimum_mac >= 0.5),
+                "number_of_transitions_below_mac_0_5": int(np.sum(transition < 0.5)),
                 "minimum_transition_assignment_margin": float(
                     np.min(result["transition_assignment_margin"][1:])
                 ),
@@ -141,6 +152,7 @@ def main():
             "limitations": [
                 "illustrative configurations and support stiffnesses, not calibrated physical values",
                 "branch MAC continuation is a numerical identity diagnostic, not sensor observability",
+                "the exploratory runner records but does not enforce the 0.5 MAC gate; all sub-threshold cases are flagged and must be refined before Jacobian use",
                 "parameter-family matching is performed at zero speed only",
                 "no Jacobian, Fisher information, posterior or experimental validation is included",
             ],
