@@ -221,6 +221,112 @@ def finite_difference_jacobian(
     return baseline, jacobian
 
 
+
+def dimensionless_speed_derivative(
+    theta,
+    omega_bar,
+    subsystem: Subsystem = "combined",
+    order: int = 16,
+    n_modes: int = 6,
+    basis_family: str = "legendre",
+    step: float = 3.0e-4,
+    **geometry,
+) -> np.ndarray:
+    """Differentiate each frequency with respect to dimensionless speed.
+
+    Frequencies are even in the signed rotation speed for this conservative
+    rotating-beam model, so the derivative at zero is exactly zero. At
+    positive speeds a central difference is used, with a step capped at one
+    quarter of the speed to remain inside the nonnegative-speed domain.
+    Observation ordering follows frequency_observations.
+    """
+    x = np.asarray(theta, dtype=float)
+    speeds = np.asarray(omega_bar, dtype=float)
+    if x.shape != (3,):
+        raise ValueError("theta must have [log_omega_b, hub_ratio, alpha]")
+    DimensionlessParameterization.from_vector(x, **geometry).validate()
+    if speeds.ndim != 1 or speeds.size == 0:
+        raise ValueError("omega_bar must be a non-empty one-dimensional sequence")
+    if np.any(~np.isfinite(speeds)) or np.any(speeds < 0):
+        raise ValueError("dimensionless speeds must be finite and nonnegative")
+    if not np.isfinite(step) or step <= 0:
+        raise ValueError("speed derivative step must be finite and positive")
+
+    observations_per_speed = n_modes * (
+        2 if subsystem == "combined" else 1
+    )
+    if subsystem not in {"flapwise", "coupled", "combined"}:
+        raise ValueError(f"unsupported subsystem: {subsystem}")
+    derivative = np.zeros(speeds.size * observations_per_speed, dtype=float)
+    for index, speed in enumerate(speeds):
+        if speed == 0.0:
+            # The spectrum is invariant under reversal of rotation direction.
+            continue
+        h = min(float(step), 0.25 * float(speed))
+        plus = frequency_observations(
+            x, [speed + h], subsystem=subsystem, order=order,
+            n_modes=n_modes, basis_family=basis_family, **geometry,
+        )
+        minus = frequency_observations(
+            x, [speed - h], subsystem=subsystem, order=order,
+            n_modes=n_modes, basis_family=basis_family, **geometry,
+        )
+        start = index * observations_per_speed
+        derivative[start:start + observations_per_speed] = (
+            plus - minus
+        ) / (2.0 * h)
+    return derivative
+
+
+def fixed_physical_speed_jacobian(
+    theta,
+    omega_bar,
+    subsystem: Subsystem = "combined",
+    order: int = 16,
+    n_modes: int = 6,
+    basis_family: str = "legendre",
+    parameter_steps=None,
+    speed_step: float = 3.0e-4,
+    **geometry,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the Jacobian for experiments at fixed physical shaft speeds.
+
+    The supplied dimensionless speeds define the baseline physical speeds
+    Omega_i = omega_bar_i * omega_b. When log(omega_b) changes while Omega_i
+    is held fixed, omega_bar changes inversely. The chain rule gives
+
+        d f / d log(omega_b) | Omega
+          = f - omega_bar * d f / d omega_bar | omega_b.
+
+    Hub-ratio and alpha derivatives are unchanged because omega_b, and hence
+    the dimensionless speed, is fixed when either of those parameters varies.
+    """
+    x = np.asarray(theta, dtype=float)
+    speeds = np.asarray(omega_bar, dtype=float)
+    if x.shape != (3,):
+        raise ValueError("theta must have [log_omega_b, hub_ratio, alpha]")
+    if speeds.ndim != 1 or speeds.size == 0:
+        raise ValueError("omega_bar must be a non-empty one-dimensional sequence")
+    if np.any(~np.isfinite(speeds)) or np.any(speeds < 0):
+        raise ValueError("dimensionless speeds must be finite and nonnegative")
+
+    frequencies, jacobian = finite_difference_jacobian(
+        x, speeds, subsystem=subsystem, order=order, n_modes=n_modes,
+        basis_family=basis_family, steps=parameter_steps, **geometry,
+    )
+    speed_derivative = dimensionless_speed_derivative(
+        x, speeds, subsystem=subsystem, order=order, n_modes=n_modes,
+        basis_family=basis_family, step=speed_step, **geometry,
+    )
+    observations_per_speed = n_modes * (
+        2 if subsystem == "combined" else 1
+    )
+    repeated_speeds = np.repeat(speeds, observations_per_speed)
+    jacobian = jacobian.copy()
+    jacobian[:, 0] = frequencies - repeated_speeds * speed_derivative
+    return frequencies, jacobian
+
+
 def fisher_information(
     frequencies,
     jacobian,
