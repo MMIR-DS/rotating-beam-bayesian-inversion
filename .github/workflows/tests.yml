@@ -87,6 +87,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
 
+      - name: Run Stage 4B branch-aware Jacobian and step-size study
+        if: matrix.python-version == '3.12'
+        run: python analysis/run_branch_aware_jacobians.py --output results/branch_aware_jacobians
+
       - name: Upload numerical diagnostic outputs
         if: always()
         uses: actions/upload-artifact@v4
