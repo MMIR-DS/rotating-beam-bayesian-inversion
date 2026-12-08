@@ -53,7 +53,12 @@ def _tracking_grid(target_speeds, step):
     maximum = float(np.max(targets))
     count = max(1, int(np.ceil(maximum / step)))
     dense = np.linspace(0.0, maximum, count + 1)
-    return np.unique(np.concatenate((dense, targets)))
+    combined = np.sort(np.concatenate((dense, targets)))
+    # Floating-point representations of a target and a dense-grid point can
+    # differ by a few ulps. Cluster near-duplicates so each target resolves once.
+    keep = np.ones(combined.size, dtype=bool)
+    keep[1:] = np.diff(combined) > 1e-10
+    return combined[keep]
 
 
 def _track_one(psi, physical_speeds, order, n_modes, tracking_step, subsystem, minimum_mac):
