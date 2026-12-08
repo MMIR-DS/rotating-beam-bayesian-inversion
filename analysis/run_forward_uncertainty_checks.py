@@ -233,7 +233,9 @@ def main():
             for (omega, ne), value in fem_cache.items()
         },
     }
-    output = args.output / "forward_uncertainty_summary.json"
+    output_dir = args.output.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / "forward_uncertainty_summary.json"
     output.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({
         "output": str(output.relative_to(ROOT)),
