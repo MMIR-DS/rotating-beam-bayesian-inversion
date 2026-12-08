@@ -88,13 +88,15 @@ The coefficients remain stable across fit windows 0.05, 0.1 and 0.2, Legendre/Ja
 
 ## Coupled mode-veering benchmark
 
-The new dimensionless speed sweep uses mass-weighted complex MAC to preserve mode identity instead of re-sorting frequencies at each speed. It records each tracked mode's frequency, axial/bending mass participation, raw frequency rank, transition MAC and the relative gap between tracks 3 and 4.
+The dimensionless speed sweep uses mass-weighted complex MAC to preserve mode identity instead of re-sorting frequencies at every speed. It records each tracked mode's frequency, axial/bending mass participation, raw frequency rank, transition MAC and the relative gap between tracks 3 and 4.
 
-Two configurations are examined:
+Two configurations were examined over dimensionless speed 0–30 in increments of 0.5:
 - Reconstructed illustrative baseline: alpha=sqrt(A L²/I)=31.62, a/L=0.
-- Literature comparison setting: alpha=70, a/L=0.1, corresponding to the configuration used in Yoo and Shin (1998), *Vibration Analysis of Rotating Cantilever Beams*, DOI 10.1006/jsvi.1997.1469.
+- Literature comparison setting: alpha=70, a/L=0.1, corresponding to the parameter labels used in Yoo and Shin (1998), *Vibration Analysis of Rotating Cantilever Beams*, DOI 10.1006/jsvi.1997.1469.
 
-The second case is a model-comparison benchmark, not a claim that the original apparatus had those parameters. The exact veering speed depends on model normalization and assumptions. Any rejected speed point remains visible; numerical stability gates are not relaxed.
+For the alpha=70, a/L=0.1 comparison case, tracks 3 and 4 show a clear veering interaction: minimum relative frequency gap 0.01114 (1.11%) at dimensionless speed 23.5. The bending mass fractions exchange from approximately 0.868/0.241 at speed 23.0 to 0.242/0.872 at speed 24.0, while the two frequencies avoid crossing. This is close to the approximately 23.8 veering point discussed by Yoo and Shin. The reconstructed alpha=31.62, a/L=0 baseline shows no comparable tracks-3/4 veering through speed 30. All 61 points in both configurations passed the selected QEP real-part gate.
+
+The match is qualitative corroboration, not proof of exact equation-level equivalence. A finer speed sweep around 23.5–24.0 is needed before quoting a more precise veering speed. The comparison parameters are not measured properties of the original apparatus.
 
 ## Current verification evidence
 
@@ -104,9 +106,8 @@ The second case is a model-comparison benchmark, not a claim that the original a
 - The out-of-plane spectral subsystem settles strongly after order 16 in the tested cases. Coupled mode 3 remains more sensitive to basis, order and solver coordinates.
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
 - Matrix-level quadrature differences are below 3.2e-13 across p=8,12,16,20, both bases and tested speeds.
-- GitHub Actions run 98 passed on Python 3.10, 3.11 and 3.12 with 92 tests per version. The dimensionless verification, Southwell benchmark and existing forward-uncertainty checks all completed successfully. [Run 98](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48003974354).
+- GitHub Actions run 104 passed on Python 3.10, 3.11 and 3.12 with 93 tests per version. The dimensionless verification, Southwell benchmark, high-speed mode-veering sweep and existing forward-uncertainty checks all completed successfully. [Run 104](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48004574053).
 - The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
-- The new high-speed mode-veering sweep and tests have been added to CI; results are pending.
 
 ## Important interpretation limits
 
