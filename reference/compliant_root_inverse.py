@@ -18,7 +18,6 @@ from reference.compliant_root_mode_tracking import (
     track_compliant_root_coupled_branches,
     track_compliant_root_out_of_plane_branches,
 )
-from reference.mode_tracking import align_mode_phase
 
 
 PARAMETER_NAMES = (
@@ -97,13 +96,11 @@ def _align_candidate_tracks(baseline, candidate, minimum_mac):
     mapping = match["assignment"]
     modes = candidate["modes"][:, :, mapping].copy()
     for branch in range(modes.shape[2]):
-        aligned = align_mode_phase(
+        overlap = np.vdot(
             baseline["modes"][0, :, branch],
-            modes[0, :, branch],
-            weight=baseline["mass_matrix"],
+            baseline["mass_matrix"] @ modes[0, :, branch],
         )
-        inner = np.vdot(modes[0, :, branch], baseline["mass_matrix"] @ aligned)
-        phase = 1.0 + 0.0j if abs(inner) == 0 else np.exp(-1j * np.angle(inner))
+        phase = 1.0 + 0.0j if abs(overlap) == 0 else np.exp(-1j * np.angle(overlap))
         modes[:, :, branch] *= phase
     aligned = dict(candidate)
     aligned["modes"] = modes
