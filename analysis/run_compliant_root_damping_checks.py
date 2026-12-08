@@ -40,7 +40,7 @@ def run_configuration(alpha, hub_ratio, order):
     theta = np.array([0.0, hub_ratio, alpha])
     parameters = DimensionlessParameterization.from_vector(theta).beam_parameters()
     stiffness_rows = []
-    for ratio in (10.0, 100.0, 1e3, 1e4, 1e5):
+    for ratio in (10.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7):
         model = DimensionlessCompliantRootBeam(
             theta, omega_bar=0.0, order=order,
             root_axial_ratio=ratio,
@@ -136,6 +136,7 @@ def main():
                 "support damping only; no distributed material damping",
                 "coupled axial/in-plane subsystem only; out-of-plane extension deferred",
                 "numerical convergence checks do not constitute experimental validation",
+                "frequency-order comparisons are preliminary; no branch MAC assignment is used in this diagnostic",
             ],
         }, indent=2),
         encoding="utf-8",
