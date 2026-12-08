@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy.linalg import cholesky, eig
+from scipy.linalg import cholesky, eig, solve_triangular
 from scipy.optimize import linear_sum_assignment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,10 +37,10 @@ from reference.spectral_galerkin_reference import BeamParameters  # noqa: E402
 def mass_whitened_matrices(M, C, K):
     """Return L and mass-whitened C/K for M = L L.T."""
     L = cholesky(M, lower=True, check_finite=True)
-    C_bar = np.linalg.solve(L, C)
-    C_bar = np.linalg.solve(L, C_bar.T).T
-    K_bar = np.linalg.solve(L, K)
-    K_bar = np.linalg.solve(L, K_bar.T).T
+    C_bar = solve_triangular(L, C, lower=True, check_finite=True)
+    C_bar = solve_triangular(L, C_bar.T, lower=True, check_finite=True).T
+    K_bar = solve_triangular(L, K, lower=True, check_finite=True)
+    K_bar = solve_triangular(L, K_bar.T, lower=True, check_finite=True).T
     return L, C_bar, K_bar
 
 
@@ -70,7 +70,9 @@ def _solve_mass_whitened(M, C, K, n_modes):
     selected_original = finite_indices[positive[:n_modes]]
     roots = values[selected_original]
     y_modes = vectors[:n, selected_original].T
-    q_modes = np.linalg.solve(L.T, y_modes.T).T
+    q_modes = solve_triangular(
+        L.T, y_modes.T, lower=False, check_finite=True
+    ).T
 
     residuals = []
     for root, q in zip(roots, q_modes):
@@ -84,6 +86,12 @@ def _solve_mass_whitened(M, C, K, n_modes):
             float(np.linalg.norm(residual) /
                   max(denominator, np.finfo(float).tiny))
         )
+    C_skew_residual = np.linalg.norm(C_bar + C_bar.T, "fro") / max(
+        np.linalg.norm(C_bar, "fro"), np.finfo(float).tiny
+    )
+    K_sym_residual = np.linalg.norm(K_bar - K_bar.T, "fro") / max(
+        np.linalg.norm(K_bar, "fro"), np.finfo(float).tiny
+    )
     reasons = []
     if np.max(scaled_real) > STRICT_GATE:
         reasons.append("full-spectrum real-part gate")
@@ -91,11 +99,19 @@ def _solve_mass_whitened(M, C, K, n_modes):
         reasons.append("selected QEP residual gate")
     if conjugate_error > STRICT_GATE:
         reasons.append("full-spectrum conjugate-pair gate")
+    if axis_error > STRICT_GATE:
+        reasons.append("full-spectrum positive/negative root symmetry gate")
+    if C_skew_residual > STRICT_GATE:
+        reasons.append("mass-whitened gyroscopic skew-symmetry check")
+    if K_sym_residual > STRICT_GATE:
+        reasons.append("mass-whitened stiffness symmetry check")
     diagnostics = {
         "max_scaled_real_part": float(np.max(scaled_real)),
         "max_selected_qep_residual": float(max(residuals)),
         "max_conjugate_pair_error": float(conjugate_error),
         "max_plus_minus_symmetry_error": float(axis_error),
+        "Cwhitened_skew_symmetry_residual": float(C_skew_residual),
+        "Kwhitened_symmetry_residual": float(K_sym_residual),
         "accepted": not reasons,
         "rejection_reasons": reasons,
     }
