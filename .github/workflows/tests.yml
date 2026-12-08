@@ -59,6 +59,12 @@ jobs:
       - name: Run dimensionless coupled mode-veering sweep
         run: python analysis/run_dimensionless_veering.py --output results/dimensionless_veering
 
+      - name: Refine benchmark mode-veering region
+        run: python analysis/run_dimensionless_veering.py --configuration benchmark --max-speed-ratio 24.5 --speed-step 0.05 --order 16 --modes 6 --output results/dimensionless_veering_refined
+
+      - name: Run dimensionless FEM solver conditioning checks
+        run: python analysis/run_dimensionless_fem_solver_diagnostics.py --output results/dimensionless_fem_conditioning
+
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
