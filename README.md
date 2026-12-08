@@ -306,3 +306,22 @@ The new `analysis/run_branch_aware_jacobians.py` compares branch-aware and indep
 The continuation grid defaults to a 0.125 dimensionless-speed increment over the tested 0–5 range. This is a numerical tracking resolution, not a physical operating-speed claim. No branch-aware numerical results are claimed until CI run artifacts are inspected. The new tests run in the regular Python matrix; the more expensive six-configuration sensitivity study is configured for Python 3.12 only.
 
 Open limitations: this Stage 4B study still uses the illustrative beam realization, six retained modes, and local parameter perturbations. MAC-based continuation is a numerical branch-labeling convention; low MAC, near-degenerate subspaces, or sensitivity to tracking-grid resolution must be reported rather than concealed. Bayesian sampling remains deferred.
+
+
+### Stage 4B near-veering stress test — CI run 152
+
+The dedicated near-veering diagnostic completed successfully in [CI run 152](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48045059221). The complete pytest and numerical workflow passed on Python 3.10, 3.11 and 3.12; the expensive near-veering study ran on Python 3.12.
+
+The stress test used the illustrative comparison configuration \(\alpha=70,\ \bar a=0.1\), six coupled modes, polynomial order 16, and a 491-point tracking grid from \(\bar\Omega=0\) to 24.5 with increment 0.05. Seven target speeds concentrated around the previously identified tracks-3/4 veering region: 22.5, 23.0, 23.25, 23.5, 23.75, 24.0 and 24.5.
+
+Results:
+- Minimum baseline continuation MAC: 0.997015.
+- Minimum perturbed continuation MAC: 0.997003.
+- Minimum zero-speed parameter-family match MAC: 0.999999999999987.
+- Branch-aware and independently frequency-sorted Jacobian derivatives were identical at every tested target speed and for every tested hub-ratio/alpha finite-difference step; maximum relative difference was zero in the stored output.
+- Both Jacobians gave FIM rank 3, identifiable-subspace condition number 5.98378 and log-pseudodeterminant 22.31217 under the declared parameter scaling and relative-noise scenario.
+- Hub-ratio step sensitivity relative to the smallest step was at most 1.90e-4. Alpha step sensitivity was 4.36e-4 at step 0.07 and 3.90e-2 at step 0.7, indicating that the largest alpha step is too coarse for a stable local derivative. The smallest step (0.007) is retained for the reported FIM comparison.
+
+Interpretation: although the tracked modes exchange bending/axial polarization through the veering region, the local parameter perturbations tested here did not change the frequency ordering at the observation points. Therefore frequency-sorted and branch-aware finite differences coincided. This is a configuration-specific consistency result, not proof that frequency sorting is generally safe near veering or for other parameter perturbations.
+
+The current diagnostic records assigned MAC values but not the best-versus-second-best assignment margin. High assigned MAC is reassuring but does not by itself quantify assignment uniqueness in a near-degenerate subspace. A margin diagnostic remains an open robustness check before closing Stage 4B. The benchmark speed is dimensionless and illustrative, not a physical RPM recommendation. The reconstructed Euler–Bernoulli model remains simulation-only; no experimental validation is claimed. Bayesian inversion remains deferred.
