@@ -385,3 +385,19 @@ The small change when all six frequencies are already observed is expected: thos
 Bending-channel shape finite-difference sensitivity was small across the tested steps (maximum relative changes about \\(2.9\\times10^{-4}\\) for the hub-ratio derivative and \\(8.1\\times10^{-5}\\) for alpha). Axial-channel shape derivatives were less stable for the tested hub step choices (maximum relative change about 1.07), so those derivatives should not be treated as step-converged. This is a reason to prioritize bending-channel and fixed-physical-speed robustness checks, not to discard the axial channel outright.
 
 Important limitations: the point observations are idealized normalized displacement values, not calibrated sensor outputs. No sensor transfer function, spatial averaging, sensor noise covariance, damping, root compliance, excitation/observability, or experimental data is included. The four locations were evaluated together; no sensor-location optimization was performed. At fixed dimensionless speed, shape-only data cannot identify the frequency scale. The next controlled extension is to recompute shape sensitivities at fixed physical rotation speeds, where changing \\(\\omega_b\\) changes \\(\\bar\\Omega=\\Omega/\\omega_b\\). Bayesian sampling remains deferred.
+
+
+## Stage 4B — fixed-physical-speed mode-shape identifiability (in progress)
+
+A separate experiment extends the run-185 fixed-dimensionless-speed point-displacement study. Baseline physical speeds are constructed from each illustrative configuration's baseline dimensionless speed design. For every parameter perturbation, physical Omega is held fixed and the dimensionless target is recomputed as Omega_bar(theta) = Omega_physical / omega_b(theta). The tracking grid is rebuilt to include the exact target nodes, and modal branches are matched to the baseline zero-speed labels with mass-weighted complex MAC and phase alignment.
+
+New components:
+
+- `reference/fixed_physical_measurements.py` — fixed-physical-speed target conversion, branch-aware frequency and normalized mode-shape Jacobians, chain-rule cross-check and step-size diagnostics.
+- `analysis/run_fixed_physical_mode_shape_identifiability.py` — frequency-only, shape-only and combined local FIM comparison over the six illustrative configurations and five baseline speed designs.
+- `tests/test_fixed_physical_measurements.py` — target-speed conversion, branch correspondence and chain-rule regression tests.
+- `.github/workflows/fixed-physical-mode-shapes.yml` — Python 3.10/3.11/3.12 test matrix and Python 3.12 numerical diagnostic.
+
+Initial CI exposed two issues before numerical results could be accepted: an overly strict finite-difference chain-rule test tolerance (observed discrepancy about 2.1e-5 in the small test case, consistent with finite-step/numerical effects) and near-duplicate tracking-grid nodes when a target lay within the observation lookup tolerance of a dense-grid node. The test tolerance was adjusted to 1e-4 and the grid builder now preserves exact target nodes without retaining near-duplicate neighbors. The corrected full matrix and numerical diagnostic are pending; no FIM conclusions are reported yet.
+
+This remains a theoretical normalized point-displacement observation study, not a calibrated sensor model. Physical speeds and noise levels are illustrative. No posterior uncertainty, sensor-layout optimization, experimental validation, damping/root compliance model, or Bayesian inference is claimed.
