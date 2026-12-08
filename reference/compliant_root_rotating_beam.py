@@ -104,14 +104,20 @@ class DimensionlessCompliantRootBeam:
         xi, wi = leggauss(max(80, 4 * self.order + 24))
         self.s = 0.5 * (xi + 1.0)
         self.weights = 0.5 * wi
+        # To make the infinite-spring subspace match the clamped reference
+        # at the same polynomial order p, the free axial basis needs p+1
+        # polynomials (one root constraint) and the free bending basis p+2
+        # polynomials (two root constraints).
+        self.order_u = self.order + 1
+        self.order_v = self.order + 2
         (
             self.u, self.u_xi, _,
             self.u_root, _,
-        ) = _free_legendre_basis(self.order, xi)
+        ) = _free_legendre_basis(self.order_u, xi)
         (
             self.v, self.v_xi, self.v_xixi,
             self.v_root, self.v_slope_root,
-        ) = _free_legendre_basis(self.order, xi)
+        ) = _free_legendre_basis(self.order_v, xi)
         self.tension_shape = (
             self.parameters.hub_radius_ratio * (1.0 - self.s)
             + 0.5 * (1.0 - self.s**2)
@@ -122,13 +128,13 @@ class DimensionlessCompliantRootBeam:
         alpha = self.parameters.alpha
         om = self.omega_bar
         w = self.weights
-        n = self.order
+        nu, nv = self.order_u, self.order_v
 
         Mu = _integrate(self.u, self.u, w)
         Mv = _integrate(self.v, self.v, w)
         M = np.block([
-            [Mu, np.zeros_like(Mu)],
-            [np.zeros_like(Mv), Mv],
+            [Mu, np.zeros((nu, nv))],
+            [np.zeros((nv, nu)), Mv],
         ])
 
         Cuv = -2.0 * om * _integrate(self.u, self.v, w)
@@ -140,8 +146,8 @@ class DimensionlessCompliantRootBeam:
         Ku_elastic = alpha**2 * _integrate(self.u_xi, self.u_xi, w)
         Kv_elastic = _integrate(self.v_xixi, self.v_xixi, w)
         Kbeam_elastic = np.block([
-            [Ku_elastic, np.zeros_like(Ku_elastic)],
-            [np.zeros_like(Kv_elastic), Kv_elastic],
+            [Ku_elastic, np.zeros((nu, nv))],
+            [np.zeros((nv, nu)), Kv_elastic],
         ])
 
         Ku_geo = -om**2 * Mu
@@ -152,8 +158,8 @@ class DimensionlessCompliantRootBeam:
             - om**2 * Mv
         )
         Kgeo = np.block([
-            [Ku_geo, np.zeros_like(Ku_geo)],
-            [np.zeros_like(Kv_geo), Kv_geo],
+            [Ku_geo, np.zeros((nu, nv))],
+            [np.zeros((nv, nu)), Kv_geo],
         ])
 
         Kroot_u = alpha**2 * self.root_axial_ratio * np.outer(
@@ -166,8 +172,8 @@ class DimensionlessCompliantRootBeam:
             )
         )
         Kroot = np.block([
-            [Kroot_u, np.zeros_like(Kroot_u)],
-            [np.zeros_like(Kroot_v), Kroot_v],
+            [Kroot_u, np.zeros((nu, nv))],
+            [np.zeros((nv, nu)), Kroot_v],
         ])
         K_elastic = Kbeam_elastic + Kroot
         K = K_elastic + Kgeo
