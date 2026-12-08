@@ -45,6 +45,8 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
             "condition_identifiable_subspace": metrics["condition_identifiable_subspace"],
             "log_pseudodeterminant": metrics["log_pseudodeterminant"],
             "singular_values": metrics["singular_values"],
+            "standardized_fim": metrics["standardized_fim"],
+            "correlation_matrix": metrics["correlation_matrix"],
         }
     return {
         "alpha": alpha,
