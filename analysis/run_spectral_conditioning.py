@@ -86,6 +86,7 @@ def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2, ba
     quadrature_change = np.abs(lam_hi.imag - lam.imag) / np.maximum(
         np.abs(lam_hi.imag), np.finfo(float).tiny
     )
+    worst_quadrature_mode = int(np.argmax(quadrature_change) + 1)
     return {
         "basis_family": basis_family,
         "omega_rad_s": float(omega),
@@ -99,6 +100,7 @@ def diagnose_case(omega, order, n_modes, parameters, quadrature_multiplier=2, ba
         "max_relative_frequency_change_on_quadrature_doubling": float(
             np.max(quadrature_change)
         ),
+        "worst_quadrature_change_mode": worst_quadrature_mode,
         "minimum_selected_frequency_rad_s": float(np.min(lam.imag)),
         "maximum_selected_frequency_rad_s": float(np.max(lam.imag)),
         **matrix_conditioning(M, K),
@@ -176,10 +178,32 @@ def main():
                     row["max_normalized_qep_residual"] for row in rows
                     if row["basis_family"] == family
                 ),
+                "max_stiffness_condition_raw": max(
+                    row["stiffness_condition_raw"] for row in rows
+                    if row["basis_family"] == family
+                ),
+                "max_stiffness_condition_scaled": max(
+                    row["stiffness_condition_diagonally_scaled"] for row in rows
+                    if row["basis_family"] == family
+                ),
                 "max_quadrature_frequency_change": max(
                     row["max_relative_frequency_change_on_quadrature_doubling"]
                     for row in rows if row["basis_family"] == family
                 ),
+                "worst_quadrature_case": {
+                    "order": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_relative_frequency_change_on_quadrature_doubling"],
+                    )["spectral_order"],
+                    "omega_rad_s": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_relative_frequency_change_on_quadrature_doubling"],
+                    )["omega_rad_s"],
+                    "mode": max(
+                        (row for row in rows if row["basis_family"] == family),
+                        key=lambda row: row["max_relative_frequency_change_on_quadrature_doubling"],
+                    )["worst_quadrature_change_mode"],
+                },
             }
             for family in args.basis_families
         },
