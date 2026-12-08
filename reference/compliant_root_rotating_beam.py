@@ -21,7 +21,7 @@ from reference.identifiability import DimensionlessParameterization
 def _free_legendre_basis(order: int, xi: np.ndarray):
     """Legendre trial functions with no essential root constraints.
 
-    Returns values and first/second derivatives with respect to xi in [−1,1].
+    Returns values and first/second derivatives with respect to s=(xi+1)/2 in [0,1].
     The unconstrained basis is necessary because finite root springs permit
     nonzero axial/transverse displacement and nonzero bending slope at xi=-1.
     """
