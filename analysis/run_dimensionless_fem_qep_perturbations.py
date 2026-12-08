@@ -109,6 +109,7 @@ def _solve_pencil(M, C, K, n_modes):
             float(np.linalg.norm(residual) /
                   max(denominator, np.finfo(float).tiny))
         )
+    selected_scaled_real = np.abs(roots.real) / np.maximum(1.0, np.abs(roots))
     worst_idx = int(np.argmax(scaled_real))
     rejection_reasons = []
     if np.max(scaled_real) > STRICT_GATE:
@@ -121,6 +122,8 @@ def _solve_pencil(M, C, K, n_modes):
         "max_scaled_real_part": float(np.max(scaled_real)),
         "worst_real_root_real_part": float(finite[worst_idx].real),
         "worst_real_root_imag_part": float(finite[worst_idx].imag),
+        "max_selected_scaled_real_part": float(np.max(selected_scaled_real)),
+        "selected_modes_real_part_gate_pass": bool(np.max(selected_scaled_real) <= STRICT_GATE),
         "max_selected_qep_residual": float(max(residuals)),
         "max_conjugate_pair_error": float(pair_error),
         "accepted": not rejection_reasons,
@@ -264,6 +267,12 @@ def run_case(omega, n_elements, epsilons, parameters, n_modes=4,
                 "perturbed_worst_real_root_imag_part": perturbed["diagnostics"][
                     "worst_real_root_imag_part"
                 ],
+                "perturbed_max_selected_scaled_real_part": perturbed["diagnostics"][
+                    "max_selected_scaled_real_part"
+                ],
+                "perturbed_selected_modes_real_part_gate_pass": perturbed["diagnostics"][
+                    "selected_modes_real_part_gate_pass"
+                ],
                 "perturbed_max_selected_qep_residual": perturbed["diagnostics"][
                     "max_selected_qep_residual"
                 ],
@@ -381,6 +390,8 @@ def main():
                                "epsilon", "perturbed_max_scaled_real_part",
                                "perturbed_worst_real_root_real_part",
                                "perturbed_worst_real_root_imag_part",
+                               "perturbed_max_selected_scaled_real_part",
+                               "perturbed_selected_modes_real_part_gate_pass",
                                "rejection_reasons")}
             for r in all_rows if r["status"] != "accepted"
         ],
