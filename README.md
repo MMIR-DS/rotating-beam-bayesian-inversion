@@ -42,6 +42,7 @@ Research code for independently reconstructing the rotating cantilever-beam form
 - `analysis/run_southwell_checks.py` — multi-speed Southwell coefficient fits for flapwise, uncoupled chordwise, coupled chordwise and a controlled no-softening variant.
 - `analysis/run_dimensionless_veering.py` — high-speed coupled-mode tracking for the reconstructed baseline and a Yoo–Shin comparison configuration, including a targeted fine-sweep mode.
 - `analysis/run_dimensionless_fem_solver_diagnostics.py` — dimensional versus dimensionless Hermite-FEM generalized-QEP and state-space conditioning comparison under unchanged numerical gates.
+- `analysis/run_dimensionless_fem_mesh_sensitivity.py` — mass/stiffness conditioning, generalized-eigenvalue sensitivity indicators and common-grid MAC mode tracking across h-refined FEM meshes.
 - `analysis/run_forward_uncertainty_checks.py` — structured perturbations of physical QEP matrices and FEM mesh/solver cross-checks.
 
 ## Dimensionless formulation
@@ -117,6 +118,29 @@ The dimensionless generalized-QEP formulation passed all 12 cases in all three P
 
 This supports the dimensionless generalized-QEP pencil as the current preferred high-resolution FEM reference candidate. It does not justify relaxing the state-space gate or declaring all solver formulations robust. Where both dimensionless solvers pass, their first-three-frequency relative differences remain below about 1.8e-7 across the tested environments.
 
+
+## Hermite FEM matrix conditioning and cross-mesh mode convergence
+
+A follow-on study applies the dimensionless generalized-QEP pencil to the coupled Hermite FEM at 100, 250 and 500 rad/s, using 32, 64, 96 and 128 elements. The first four positive-frequency modes are extracted at each mesh. Modes are matched between successive meshes by common-grid complex displacement MAC over the dimensionless axial and in-plane fields, using the Hermite interpolation and Hungarian assignment. Numerical acceptance gates remain at 1e-8 for scaled real parts, selected QEP residuals and conjugate-pair error.
+
+All 12 speed/mesh cases passed in Python 3.10, 3.11 and 3.12. The smallest transition MAC across all speeds and mesh refinements is approximately 0.9999999924, so mode identity is retained very consistently over this tested range.
+
+For mode track 3, relative frequency changes as the mesh is refined were:
+
+| Mesh change | 100 rad/s | 250 rad/s | 500 rad/s |
+|---|---:|---:|---:|
+| 32 → 64 elements | 7.526e-5 | 7.506e-5 | 7.435e-5 |
+| 64 → 96 elements | 1.394e-5 | 1.390e-5 | 1.377e-5 |
+| 96 → 128 elements | 4.878e-6 | 4.865e-6 | 4.818e-6 |
+
+The mode-3 frequency changes decrease at every refinement step, but the 96→128 change remains around 4.8–4.9 parts per million. This is evidence of convergence over the tested sequence, not a certified asymptotic error bound. The 128-element solution should not automatically be treated as exact.
+
+Matrix conditioning shows why this distinction matters. For the illustrative L=1 m default, the raw mass-matrix 2-norm condition number grows from about 8.29e5 at 32 elements to 1.33e7 at 128 elements; diagonal equilibration holds it near 29.16 across the meshes. The raw stiffness condition number grows from about 2.48e7 to 6.20e9, and diagonal equilibration only reduces it to about 1.39e9 at 128 elements. The stiffness matrix therefore remains strongly ill-conditioned as the mesh is refined. At L=1 m, the dimensional and dimensionless M/K condition numbers are effectively the same; this transformation is primarily changing the QEP frequency/time scaling, not curing the stiffness-matrix h-conditioning.
+
+A left/right generalized-eigenvalue sensitivity indicator is also reported. It uses Frobenius norms in the pencil norm factor and should be read as an upper-bound-style numerical sensitivity indicator, not a physical uncertainty. Its maximum across the first four modes rises from about 7.28e9 at 32 elements to 3.54e12 at 128 elements. This increasing sensitivity indicator, alongside the stiffness conditioning, warns that high-order mode-3 values can remain numerically delicate even when the spectral gates pass and cross-mesh MAC is excellent.
+
+These results support the dimensionless generalized-QEP formulation as a usable candidate for controlled mesh-refinement studies over the tested speeds. They do not establish physical validation. Geometry/material inputs are still illustrative, the hub radius is zero here, and the out-of-plane subsystem is not part of this particular conditioning sweep. The previous state-space solver's near-threshold rejections remain a separate solver-formulation issue.
+
 ## Current verification evidence
 
 - Stationary Euler–Bernoulli fundamental frequency matches the analytical cantilever benchmark to relative tolerance 2e-8.
@@ -125,7 +149,7 @@ This supports the dimensionless generalized-QEP pencil as the current preferred 
 - The out-of-plane spectral subsystem settles strongly after order 16 in the tested cases. Coupled mode 3 remains more sensitive to basis, order and solver coordinates.
 - Legendre mass-matrix conditioning degrades at high order; Jacobi improves mass conditioning but does not alone remove coupled eigenvalue sensitivity.
 - Matrix-level quadrature differences are below 3.2e-13 across p=8,12,16,20, both bases and tested speeds.
-- GitHub Actions run 111 passed on Python 3.10, 3.11 and 3.12 with 95 tests per version. The refined 491-point mode-veering sweep, dimensionless FEM solver-conditioning diagnostics and existing forward-uncertainty checks all completed successfully. [Run 111](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48006350661).
+- GitHub Actions run 116 passed on Python 3.10, 3.11 and 3.12 with 97 tests per version. The refined 491-point mode-veering sweep, dimensionless FEM solver-conditioning diagnostics, FEM mesh/mode-convergence study and existing forward-uncertainty checks all completed successfully. [Run 116](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48012753972).
 - The dimensionless and dimensional coupled eigenvalue calculations still differ for sensitive coupled branches even though their scaled matrices agree. This remains a solver-sensitivity diagnostic, not a reason to relax acceptance gates.
 
 ## Important interpretation limits
@@ -154,6 +178,7 @@ python analysis/run_southwell_checks.py --output results/southwell
 python analysis/run_dimensionless_veering.py --output results/dimensionless_veering
 python analysis/run_dimensionless_veering.py --configuration benchmark --max-speed-ratio 24.5 --speed-step 0.05 --order 16 --modes 6 --output results/dimensionless_veering_refined
 python analysis/run_dimensionless_fem_solver_diagnostics.py --output results/dimensionless_fem_conditioning
+python analysis/run_dimensionless_fem_mesh_sensitivity.py --output results/dimensionless_fem_mesh_sensitivity
 python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 ```
 
