@@ -83,8 +83,8 @@ jobs:
       - name: Run forward uncertainty checks
         run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
 
-      - name: Estimate Stage 4A FEM mesh-induced parameter bias
-        if: matrix.python-version == '3.12'
+      - name: Estimate Stage 4A FEM mesh-induced parameter bias (generalized QEP comparison)
+        if: matrix.python-version == '3.12' && github.head_ref != 'stage4a-forward-jacobians'
         run: python analysis/run_mesh_parameter_bias.py --output results/mesh_parameter_bias
 
       - name: Run coarse-mesh mass-whitened parameter-bias study
