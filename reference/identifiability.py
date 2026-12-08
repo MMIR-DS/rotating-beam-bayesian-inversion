@@ -173,11 +173,13 @@ def finite_difference_jacobian(
     steps=None,
     **geometry,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Central-difference frequency Jacobian; returns (f(theta), J).
+    """Return (f(theta), J) using an exact scale derivative and central differences.
 
-    Default steps: 1e-5 in log(omega_b), 1e-5 absolute in hub ratio,
-    and 1e-4 relative in alpha. The hub-ratio step remains in the
-    strictly positive parameter domain.
+    At fixed dimensionless speed, every physical frequency is proportional
+    to omega_b. Therefore d f / d log(omega_b) = f exactly; using this analytic
+    column avoids differencing eigensolver noise. The hub-ratio and alpha
+    columns use central differences with default steps 1e-5 absolute in the
+    hub ratio and 1e-4 relative in alpha.
     """
     x = np.asarray(theta, dtype=float)
     if x.shape != (3,):
@@ -209,7 +211,8 @@ def finite_difference_jacobian(
 
     baseline = forward(x)
     jacobian = np.empty((baseline.size, 3), dtype=float)
-    for column in range(3):
+    jacobian[:, 0] = baseline
+    for column in (1, 2):
         plus = x.copy()
         minus = x.copy()
         plus[column] += h[column]
