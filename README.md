@@ -425,6 +425,22 @@ CI run [48107785331](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion
 
 The combined frequency+shape result is stable under this step-doubling check. Shape-only and damping-only sensitivities, especially the α derivative at α=31.6, deserve a finer step sweep before being treated as converged.
 
+### Sensor-position sensitivity screening
+
+CI run [48108455700](https://github.com/MMIR-DS/rotating-beam-bayesian-inversion/actions/runs/48108455700) passed all three Python test matrices and ran a four-layout screening on Python 3.12. Artifact ID: 16190515395.
+
+The screening held the sensor count at four and compared baseline-spread \([0.25,0.5,0.75,0.9]\), tip-biased \([0.5,0.7,0.85,0.95]\), midspan \([0.2,0.4,0.6,0.8]\), and root-biased \([0.1,0.2,0.3,0.4]\) layouts. It used one illustrative configuration (\(\alpha=31.6,\bar a=0.1\)) and the same fixed-physical-speed, seven-parameter FIM assumptions.
+
+| Layout | Combined frequency + shape condition | Log-pseudodeterminant | Shape-only condition |
+|---|---:|---:|---:|
+| Baseline-spread | 408 | 39.764 | 901 |
+| Tip-biased | 273 | 37.290 | 568 |
+| Midspan | 367 | 40.867 | 1,025 |
+| Root-biased | 339 | 43.247 | 1,842 |
+
+No single layout dominates every criterion. Tip-biased sensors gave the best condition number for the combined frequency+shape set and the best shape-only condition. Root-biased sensors gave the highest log-pseudodeterminant and reduced the \(\alpha\)–\(\log\kappa_u\) correlation to about -0.199, but had the weakest shape-only condition. These are trade-offs within an idealized equal-noise point-sensor model, not physical placement recommendations.
+
+
 **Correction and limitations**
 
 An earlier combined-observation FIM pass mistakenly assigned the damping noise level to frequency rows; those combined FIM values were invalid and are superseded. The corrected mixed-noise implementation has regression tests for Jacobian and FIM additivity.
