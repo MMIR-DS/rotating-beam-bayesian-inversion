@@ -49,3 +49,6 @@ jobs:
 
       - name: Run spectral conditioning diagnostics
         run: python analysis/run_spectral_conditioning.py --output results/spectral_conditioning
+
+      - name: Run forward uncertainty checks
+        run: python analysis/run_forward_uncertainty_checks.py --output results/forward_uncertainty
