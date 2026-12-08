@@ -374,6 +374,15 @@ def compliant_root_fixed_physical_jacobians(
             "minimum_minus_perturbed_transition_mac": minus_details["diagnostics"]["minimum_perturbed_transition_mac"],
         })
 
+    stacked_frequency_damping = np.vstack((
+        jacobians["combined_frequency"],
+        jacobians["combined_damping"],
+    ))
+    combined_stack_error = np.linalg.norm(
+        jacobians["combined_frequency_damping"] - stacked_frequency_damping
+    ) / max(np.linalg.norm(stacked_frequency_damping), 1e-30)
+    diagnostics["combined_jacobian_stack_relative_error"] = float(combined_stack_error)
+
     scales = np.array([0.01, 0.01, 0.01 * theta[2], 0.1, 0.1, 0.1, 0.1])
     metrics = {}
     for name in observation_names:
