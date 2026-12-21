@@ -103,7 +103,7 @@ def main():
     )
     print(json.dumps({
         "modes": args.n_modes,
-        "truncations": args.truncations,
+        "truncation_comparison": comparisons,
         "output": str(output),
     }, indent=2))
 
