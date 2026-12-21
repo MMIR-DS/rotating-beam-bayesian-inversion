@@ -38,6 +38,9 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Run Taylor-series characteristic determinant checks
+        run: python analysis/run_taylor_characteristic_checks.py --output results/taylor_characteristic
+
       - name: Run model-form comparison
         run: python analysis/run_model_form_comparison.py
 
