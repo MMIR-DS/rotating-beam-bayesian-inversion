@@ -107,9 +107,10 @@ def test_sampled_sensor_vector_normalization_is_unit_norm_and_scale_invariant():
     )
 
 
-def test_sampled_sensor_vector_normalization_handles_unobservable_zero_columns():
+def test_sampled_sensor_vector_normalization_handles_zero_and_near_unobservable_columns():
     values = np.zeros((4, 2, 3), dtype=complex)
     values[:, 0, 0] = [1.0, 2.0, 3.0, 4.0]
+    values[:, 0, 2] = 1e-16
     normalized = _normalize_sampled_sensor_values(values, axis=0)
     np.testing.assert_allclose(np.linalg.norm(normalized[:, 0, 0]), 1.0)
     np.testing.assert_array_equal(normalized[:, 0, 1:], 0.0)
