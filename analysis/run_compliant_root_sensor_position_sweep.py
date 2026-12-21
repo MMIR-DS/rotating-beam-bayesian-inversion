@@ -93,6 +93,7 @@ def main():
                 "n_modes": args.n_modes,
                 "tracking_step": args.tracking_step,
             },
+            "shape_normalization": "per mode/channel Euclidean L2 norm of complex displacements sampled at the declared sensor positions",
             "noise_scenarios": {
                 "relative_damped_frequency_noise": 1e-3,
                 "absolute_modal_damping_ratio_noise": 1e-3,

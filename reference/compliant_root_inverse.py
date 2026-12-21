@@ -11,7 +11,6 @@ with mass-weighted MAC and matched at zero speed under every perturbation.
 from __future__ import annotations
 
 import numpy as np
-from scipy.integrate import trapezoid
 
 from reference.compliant_root_rotating_beam import DimensionlessCompliantRootBeam
 from reference.compliant_root_mode_tracking import (
@@ -182,6 +181,28 @@ def _classify_coupled_shape_components(tracks, order, axial_threshold=0.8, bendi
     return np.asarray(labels, dtype=int), np.asarray(fractions, dtype=float)
 
 
+def _normalize_sampled_sensor_values(values, axis=0, tolerance=1e-14):
+    """Normalize each complex modal sensor vector by its sampled Euclidean norm.
+
+    The normalization uses only values available at the declared sensor
+    positions. A near-zero sampled vector is returned as zero rather than
+    amplified by division; such a mode carries no usable shape feature for
+    that channel/layout.
+    """
+    samples = np.asarray(values, dtype=complex)
+    if samples.ndim < 2:
+        raise ValueError("sensor samples must include a sensor and feature axis")
+    if not np.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be finite and nonnegative")
+    norms = np.linalg.norm(samples, axis=axis, keepdims=True)
+    return np.divide(
+        samples,
+        norms,
+        out=np.zeros_like(samples),
+        where=norms > tolerance,
+    )
+
+
 def _normalized_shape_features(
     psi,
     tracks,
@@ -191,14 +212,13 @@ def _normalized_shape_features(
     subsystem,
     component_labels=None,
 ):
-    """Return real/imag point-shape features normalized by spatial L2 norm."""
+    """Return real/imag features normalized by each sampled sensor-vector L2 norm."""
     theta, root, relaxation_time = unpack_parameters(psi)
     sensors = np.asarray(sensor_positions, dtype=float)
     if sensors.ndim != 1 or sensors.size == 0 or np.any(~np.isfinite(sensors)):
         raise ValueError("sensor_positions must be a nonempty finite vector")
     if np.any(sensors < 0.0) or np.any(sensors > 1.0):
         raise ValueError("sensor positions must lie in [0,1]")
-    dense_grid = np.linspace(0.0, 1.0, 401)
     complex_values = []
 
     for target_index in target_indices:
@@ -214,28 +234,14 @@ def _normalized_shape_features(
         )
         modes = tracks["modes"][target_index]
         if subsystem == "coupled":
-            dense = model.evaluate_coupled_mode_shapes(dense_grid, modes)
             point = model.evaluate_coupled_mode_shapes(sensors, modes)
-            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
-            normalized = np.divide(
-                point,
-                norms[None, :, :],
-                out=np.zeros_like(point),
-                where=norms[None, :, :] > 1e-14,
-            )
+            normalized = _normalize_sampled_sensor_values(point, axis=0)
             for branch, component in enumerate(component_labels):
                 if component >= 0:
                     complex_values.extend(normalized[:, component, branch].tolist())
         else:
-            dense = model.evaluate_out_of_plane_mode_shapes(dense_grid, modes)
             point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)
-            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
-            normalized = np.divide(
-                point,
-                norms[None, :],
-                out=np.zeros_like(point),
-                where=norms[None, :] > 1e-14,
-            )
+            normalized = _normalize_sampled_sensor_values(point, axis=0)
             for branch in range(normalized.shape[1]):
                 complex_values.extend(normalized[:, branch].tolist())
 

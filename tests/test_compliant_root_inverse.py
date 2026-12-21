@@ -2,6 +2,7 @@ import numpy as np
 
 from reference.compliant_root_inverse import (
     _align_candidate_tracks,
+    _normalize_sampled_sensor_values,
     compliant_root_fixed_physical_jacobians,
     unpack_parameters,
     _tracking_grid,
@@ -86,3 +87,31 @@ def test_fixed_physical_tracking_grid_deduplicates_floating_point_targets():
     for target in targets:
         assert np.count_nonzero(np.isclose(grid, target, rtol=0.0, atol=1e-10)) == 1
     assert np.all(np.diff(grid) > 1e-10)
+
+
+
+def test_sampled_sensor_vector_normalization_is_unit_norm_and_scale_invariant():
+    values = np.array([
+        [[1.0 + 1.0j, 2.0 - 1.0j], [0.5 + 0.2j, 1.0 + 0.5j]],
+        [[2.0 - 0.5j, 1.0 + 2.0j], [1.5 - 0.3j, 0.5 + 1.0j]],
+        [[-1.0 + 0.2j, 0.5 + 0.1j], [0.2 + 0.8j, -1.0 + 0.4j]],
+        [[0.3 - 0.7j, -0.5 + 0.8j], [-0.4 + 0.6j, 0.7 - 0.2j]],
+    ])
+    normalized = _normalize_sampled_sensor_values(values, axis=0)
+    np.testing.assert_allclose(
+        np.linalg.norm(normalized, axis=0), np.ones((2, 2)), rtol=1e-13, atol=1e-13
+    )
+    scaled = _normalize_sampled_sensor_values(values * (3.2 * np.exp(0.37j)), axis=0)
+    np.testing.assert_allclose(
+        np.abs(scaled), np.abs(normalized), rtol=1e-13, atol=1e-13
+    )
+
+
+def test_sampled_sensor_vector_normalization_handles_unobservable_zero_columns():
+    values = np.zeros((4, 2, 3), dtype=complex)
+    values[:, 0, 0] = [1.0, 2.0, 3.0, 4.0]
+    normalized = _normalize_sampled_sensor_values(values, axis=0)
+    np.testing.assert_allclose(np.linalg.norm(normalized[:, 0, 0]), 1.0)
+    np.testing.assert_array_equal(normalized[:, 0, 1:], 0.0)
+    np.testing.assert_array_equal(normalized[:, 1, :], 0.0)
+    assert np.all(np.isfinite(normalized))

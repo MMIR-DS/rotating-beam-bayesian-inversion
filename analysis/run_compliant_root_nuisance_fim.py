@@ -91,6 +91,7 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
             "absolute_normalized_shape_noise": 1e-3,
         },
         "sensor_positions_x_over_L": [0.25, 0.5, 0.75, 0.9],
+        "shape_normalization": "per mode/channel Euclidean L2 norm of complex displacements sampled at the four sensor positions",
         "fim_summaries": summaries,
         "finite_difference_step_sensitivity_2h_vs_h": step_sensitivity,
         "doubled_step_diagnostics": doubled["diagnostics"],
@@ -122,7 +123,7 @@ def main():
             "parameters": list(PARAMETER_NAMES),
             "interpretation": [
                 "local finite-difference Fisher information only",
-                "frequency and modal damping-ratio observations only; normalized mode-shape observations deferred",
+                "frequency, modal damping-ratio, and sensor-normalized mode-shape observations are local features",
                 "noise levels and parameter scales are illustrative scenarios, not calibrated data or priors",
                 "root stiffness ratios and common physical support relaxation time are nuisance coordinates",
                 "no posterior sampling or experimental validation",
