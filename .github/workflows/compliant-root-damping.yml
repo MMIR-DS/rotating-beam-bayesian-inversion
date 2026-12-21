@@ -5,7 +5,7 @@ on:
   push:
     branches: [stage5-root-compliance-damping]
   pull_request:
-    branches: [stage4b-fixed-physical-shape]
+    branches: [stage4b-fixed-physical-shape, stage5-root-compliance-damping]
   workflow_dispatch:
 
 permissions:
