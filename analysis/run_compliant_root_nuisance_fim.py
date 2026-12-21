@@ -132,7 +132,24 @@ def main():
         }, indent=2),
         encoding="utf-8",
     )
-    print(json.dumps({"cases": len(results), "output": str(output)}, indent=2))
+    compact = []
+    for case in results:
+        fim = {}
+        for name, metrics in case["fim_summaries"].items():
+            correlation = metrics["correlation_matrix"]
+            fim[name] = {
+                "rank": metrics["rank"],
+                "condition_identifiable_subspace": metrics["condition_identifiable_subspace"],
+                "alpha_log_root_axial_ratio_correlation": (
+                    correlation[2][3] if correlation is not None else None
+                ),
+            }
+        compact.append({"alpha": case["alpha"], "fim": fim})
+    print(json.dumps({
+        "cases": len(results),
+        "output": str(output),
+        "fim_summary": compact,
+    }, indent=2))
 
 
 if __name__ == "__main__":

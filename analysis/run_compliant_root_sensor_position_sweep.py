@@ -110,7 +110,28 @@ def main():
         }, indent=2),
         encoding="utf-8",
     )
-    print(json.dumps({"layouts": len(layouts), "output": str(output)}, indent=2))
+    compact = []
+    for layout in layouts:
+        fim = {}
+        for name, metrics in layout["fim_summaries"].items():
+            correlation = metrics["correlation_matrix"]
+            fim[name] = {
+                "rank": metrics["rank"],
+                "condition_identifiable_subspace": metrics["condition_identifiable_subspace"],
+                "alpha_log_root_axial_ratio_correlation": (
+                    correlation[2][3] if correlation is not None else None
+                ),
+            }
+        compact.append({
+            "layout": layout["layout"],
+            "sensor_positions_x_over_L": layout["sensor_positions_x_over_L"],
+            "fim": fim,
+        })
+    print(json.dumps({
+        "layouts": len(layouts),
+        "output": str(output),
+        "fim_summary": compact,
+    }, indent=2))
 
 
 if __name__ == "__main__":
