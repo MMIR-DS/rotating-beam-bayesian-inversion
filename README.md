@@ -191,3 +191,12 @@ The p-refinement and conditioning scripts compare Legendre and Jacobi bases by d
 - Do not generate and identify synthetic observations using the same discretization and assumptions without an independent reference (avoid the inverse crime).
 - Test parameter identifiability across rotation speeds and mode selections before choosing Bayesian inversion parameters.
 - Add PINNs, DeepONets, Gaussian processes or other advanced methods only when a demonstrated research question justifies them.
+
+
+## Coupled-subsystem Taylor characteristic determinant
+
+The coupled axial/in-plane continuum equations are recovered from the weak-form matrices in `reference/spectral_galerkin_reference.py`. Eliminating the transverse in-plane field gives a sixth-order scalar ODE. For nonzero dimensionless speed and frequency, the three root conditions reduce the admissible solution space to three Taylor-series fundamental solutions. The free-tip conditions then give a (3\times3) characteristic determinant.
+
+`reference/taylor_characteristic.py` evaluates that determinant with a coefficient recurrence. `analysis/run_taylor_characteristic_checks.py` compares its roots with the independent spectral-Galerkin weak-form solver and checks Taylor truncation convergence. The determinant is an exact analytic characteristic equation; a finite Taylor truncation is only a numerical approximation to its entries. This is not a finite elementary closed-form spectrum.
+
+**Prior-art boundary:** Banerjee & Kennedy (2014), *Journal of Sound and Vibration* 333(26), 7299–7312, DOI [10.1016/j.jsv.2014.08.019](https://doi.org/10.1016/j.jsv.2014.08.019), derive the same physical coupled rotating-beam problem and use Frobenius-series/dynamic-stiffness machinery. This implementation makes no novelty claim.
