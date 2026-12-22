@@ -53,7 +53,7 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         finite_difference_steps=2.0 * base_steps,
         relative_frequency_noise=1e-3,
         absolute_damping_ratio_noise=1e-3,
-        absolute_shape_noise=1e-3,
+        relative_raw_sensor_noise=1e-3,
     )
     step_sensitivity = {}
     for observation_name, jacobian in result["jacobians"].items():
