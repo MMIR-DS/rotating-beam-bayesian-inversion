@@ -41,7 +41,7 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         finite_difference_steps=base_steps,
         relative_frequency_noise=1e-3,
         absolute_damping_ratio_noise=1e-3,
-        absolute_shape_noise=1e-3,
+        relative_raw_sensor_noise=1e-3,
     )
     doubled = compliant_root_fixed_physical_jacobians(
         psi,
@@ -88,8 +88,9 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         "noise_scenarios": {
             "relative_damped_frequency_noise": 1e-3,
             "absolute_modal_damping_ratio_noise": 1e-3,
-            "absolute_reference_sensor_shape_feature_noise": 1e-3,
-            "shape_feature_covariance_assumption": "diagonal covariance: independent equal-variance additive noise on each real and imaginary reference-normalized sensor feature; induced correlations from shared noisy reference sensors are ignored",
+            "relative_raw_sensor_noise_per_quadrature": 1e-3,
+            "raw_sensor_noise_scaling": "independent Gaussian noise on Re and Im; sigma_raw = 1e-3 times the maximum raw sensor amplitude per mode/channel/speed",
+            "shape_feature_covariance_assumption": "full delta-method covariance propagated from independent raw complex sensor noise through the reference-sensor ratio; shared-denominator correlations retained",
         },
         "sensor_positions_x_over_L": [0.25, 0.5, 0.75, 0.9],
         "shape_normalization": "per mode/channel complex sensor ratios to a baseline-selected reference sensor, fixed under parameter perturbations",
