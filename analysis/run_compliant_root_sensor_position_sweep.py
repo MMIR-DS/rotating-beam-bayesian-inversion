@@ -58,7 +58,7 @@ def main():
             minimum_mac=0.5,
             relative_frequency_noise=1e-3,
             absolute_damping_ratio_noise=1e-3,
-            absolute_shape_noise=1e-3,
+            relative_raw_sensor_noise=1e-3,
             sensor_positions=positions,
         )
         summaries = {}
@@ -93,15 +93,18 @@ def main():
                 "n_modes": args.n_modes,
                 "tracking_step": args.tracking_step,
             },
+            "shape_normalization": "per mode/channel complex sensor ratios to a baseline-selected reference sensor, fixed under parameter perturbations",
             "noise_scenarios": {
                 "relative_damped_frequency_noise": 1e-3,
                 "absolute_modal_damping_ratio_noise": 1e-3,
-                "absolute_normalized_shape_noise": 1e-3,
+                "relative_raw_sensor_noise_per_quadrature": 1e-3,
+            "raw_sensor_noise_scaling": "independent Gaussian noise on Re and Im; sigma_raw = 1e-3 times the maximum raw sensor amplitude per mode/channel/speed",
+                "shape_feature_covariance_assumption": "full delta-method covariance propagated from independent raw complex sensor noise through the reference-sensor ratio; shared-denominator correlations retained",
             },
             "limitations": [
                 "one illustrative alpha/hub configuration only",
                 "idealized point-displacement sensors, no transfer functions or spatial averaging",
-                "independent equal-variance shape-feature noise, no covariance model",
+                "full propagated covariance from independent raw complex sensor noise; shared-reference correlations retained",
                 "no sensor orientation, excitation/observability or calibration",
                 "local FIM only; no posterior or experimental validation",
             ],
@@ -109,7 +112,28 @@ def main():
         }, indent=2),
         encoding="utf-8",
     )
-    print(json.dumps({"layouts": len(layouts), "output": str(output)}, indent=2))
+    compact = []
+    for layout in layouts:
+        fim = {}
+        for name, metrics in layout["fim_summaries"].items():
+            correlation = metrics["correlation_matrix"]
+            fim[name] = {
+                "rank": metrics["rank"],
+                "condition_identifiable_subspace": metrics["condition_identifiable_subspace"],
+                "alpha_log_root_axial_ratio_correlation": (
+                    correlation[2][3] if correlation is not None else None
+                ),
+            }
+        compact.append({
+            "layout": layout["layout"],
+            "sensor_positions_x_over_L": layout["sensor_positions_x_over_L"],
+            "fim": fim,
+        })
+    print(json.dumps({
+        "layouts": len(layouts),
+        "output": str(output),
+        "fim_summary": compact,
+    }, indent=2))
 
 
 if __name__ == "__main__":

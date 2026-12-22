@@ -3,9 +3,9 @@ name: Compliant Root and Damping Model
 
 on:
   push:
-    branches: [stage5-root-compliance-damping]
+    branches: [stage5-root-compliance-damping, fix/sensor-observable-shape-normalization]
   pull_request:
-    branches: [stage4b-fixed-physical-shape]
+    branches: [stage4b-fixed-physical-shape, stage5-root-compliance-damping]
   workflow_dispatch:
 
 permissions:

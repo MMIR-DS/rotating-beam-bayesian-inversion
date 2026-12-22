@@ -11,7 +11,6 @@ with mass-weighted MAC and matched at zero speed under every perturbation.
 from __future__ import annotations
 
 import numpy as np
-from scipy.integrate import trapezoid
 
 from reference.compliant_root_rotating_beam import DimensionlessCompliantRootBeam
 from reference.compliant_root_mode_tracking import (
@@ -182,65 +181,167 @@ def _classify_coupled_shape_components(tracks, order, axial_threshold=0.8, bendi
     return np.asarray(labels, dtype=int), np.asarray(fractions, dtype=float)
 
 
+def _reference_normalize_sensor_values(values, reference_sensor_indices, tolerance=1e-14):
+    """Remove arbitrary complex modal scale/phase using fixed sensor references.
+
+    values has shape (n_sensors, n_channels, n_modes); reference indices have
+    shape (n_channels, n_modes). The reference sensor must be selected from
+    the baseline and reused for all parameter perturbations.
+    """
+    samples = np.asarray(values, dtype=complex)
+    references = np.asarray(reference_sensor_indices, dtype=int)
+    if samples.ndim != 3 or references.shape != samples.shape[1:]:
+        raise ValueError("reference indices must match channel/mode axes")
+    if np.any(references < -1) or np.any(references >= samples.shape[0]):
+        raise ValueError("reference sensor index is outside the sampled sensor array")
+    if not np.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be finite and nonnegative")
+    normalized = np.empty_like(samples)
+    for channel in range(samples.shape[1]):
+        for mode in range(samples.shape[2]):
+            reference_index = references[channel, mode]
+            if reference_index < 0:
+                normalized[:, channel, mode] = 0.0
+                continue
+            reference = samples[reference_index, channel, mode]
+            if not np.isfinite(reference) or abs(reference) <= tolerance:
+                raise ValueError("fixed reference sensor is zero or near zero")
+            normalized[:, channel, mode] = samples[:, channel, mode] / reference
+    return normalized
+
+
+def _normalization_jacobian(values, kind, reference_index=None):
+    z = np.asarray(values, dtype=complex).reshape(-1)
+    m = z.size
+    x = np.concatenate((z.real, z.imag))
+    def transform(raw):
+        q = raw[:m] + 1j * raw[m:]
+        if kind == 'reference':
+            q = q / q[reference_index]
+        elif kind == 'l2':
+            q = q / np.linalg.norm(q)
+        else:
+            raise ValueError('unknown normalization')
+        return np.concatenate((q.real, q.imag))
+    H = np.empty((2*m, 2*m))
+    h = 1e-6 * max(float(np.max(np.abs(x))), 1.0)
+    for k in range(2*m):
+        xp, xm = x.copy(), x.copy()
+        xp[k] += h
+        xm[k] -= h
+        H[:, k] = (transform(xp) - transform(xm)) / (2*h)
+    return H
+
+
+def _propagated_shape_covariance(values, reference_index, relative_raw_sensor_noise):
+    z = np.asarray(values, dtype=complex).reshape(-1)
+    sigma = relative_raw_sensor_noise * float(np.max(np.abs(z)))
+    H = _normalization_jacobian(z, 'reference', int(reference_index))
+    return sigma*sigma * (H @ H.T)
+
+
+def _fim_metrics_covariance(observation, jacobian, covariance, parameter_scales):
+    y = np.asarray(observation, dtype=float)
+    J = np.asarray(jacobian, dtype=float)
+    C = np.asarray(covariance, dtype=float)
+    scales = np.asarray(parameter_scales, dtype=float)
+    if C.shape != (y.size, y.size) or J.shape != (y.size, 7):
+        raise ValueError('observation, Jacobian and covariance dimensions are inconsistent')
+    values, vectors = np.linalg.eigh(0.5 * (C + C.T))
+    threshold = max(C.shape) * np.finfo(float).eps * max(float(np.max(values)), np.finfo(float).tiny)
+    keep = values > threshold
+    if not np.any(keep):
+        raise ValueError('shape covariance has no positive eigenvalues')
+    WJ = (vectors[:, keep].T @ J) / np.sqrt(values[keep, None])
+    A = WJ * scales[None, :]
+    singular = np.linalg.svd(A, compute_uv=False)
+    tol = max(A.shape) * np.finfo(float).eps * singular[0]
+    rank = int(np.count_nonzero(singular > tol))
+    positive = singular[:rank]
+    fim = A.T @ A
+    condition = float(positive[0] / positive[-1]) if rank else float('inf')
+    logp = float(2*np.sum(np.log(positive))) if rank else float('-inf')
+    corr = None
+    if rank == 7 and condition < 1e10:
+        pcov = np.linalg.pinv(fim, rcond=1e-12)
+        sd = np.sqrt(np.maximum(np.diag(pcov), 0.0))
+        den = np.outer(sd, sd)
+        corr = np.divide(pcov, den, out=np.full_like(pcov, np.nan), where=den > 0)
+    return {'rank': rank, 'singular_values': singular.tolist(),
+            'condition_identifiable_subspace': condition, 'log_pseudodeterminant': logp,
+            'standardized_fim': fim.tolist(),
+            'correlation_matrix': None if corr is None else corr.tolist()}
+
 def _normalized_shape_features(
-    psi,
-    tracks,
-    target_indices,
-    order,
-    sensor_positions,
-    subsystem,
-    component_labels=None,
+    psi, tracks, target_indices, order, sensor_positions, subsystem,
+    component_labels=None, reference_sensor_indices=None,
+    reference_node_tolerance=1e-3, relative_raw_sensor_noise=1e-3,
 ):
-    """Return real/imag point-shape features normalized by spatial L2 norm."""
+    """Return sensor ratios and covariance propagated from raw complex readings."""
     theta, root, relaxation_time = unpack_parameters(psi)
     sensors = np.asarray(sensor_positions, dtype=float)
     if sensors.ndim != 1 or sensors.size == 0 or np.any(~np.isfinite(sensors)):
-        raise ValueError("sensor_positions must be a nonempty finite vector")
+        raise ValueError('sensor_positions must be a nonempty finite vector')
     if np.any(sensors < 0.0) or np.any(sensors > 1.0):
-        raise ValueError("sensor positions must lie in [0,1]")
-    dense_grid = np.linspace(0.0, 1.0, 401)
-    complex_values = []
-
+        raise ValueError('sensor positions must lie in [0,1]')
+    complex_values, refs_out, node_fractions = [], [], []
+    covariance_blocks, offsets = [], []
+    offset = 0
+    check_grid = np.linspace(0.0, 1.0, 401)
     for target_index in target_indices:
-        speed = float(tracks["speeds"][target_index])
+        speed = float(tracks['speeds'][target_index])
         model = DimensionlessCompliantRootBeam(
-            theta,
-            omega_bar=speed,
-            order=order,
-            root_axial_ratio=float(root[0]),
-            root_transverse_ratio=float(root[1]),
-            root_rotation_ratio=float(root[2]),
-            root_relaxation_time=relaxation_time,
+            theta, omega_bar=speed, order=order,
+            root_axial_ratio=float(root[0]), root_transverse_ratio=float(root[1]),
+            root_rotation_ratio=float(root[2]), root_relaxation_time=relaxation_time,
         )
-        modes = tracks["modes"][target_index]
-        if subsystem == "coupled":
-            dense = model.evaluate_coupled_mode_shapes(dense_grid, modes)
+        modes = tracks['modes'][target_index]
+        if subsystem == 'coupled':
             point = model.evaluate_coupled_mode_shapes(sensors, modes)
-            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
-            normalized = np.divide(
-                point,
-                norms[None, :, :],
-                out=np.zeros_like(point),
-                where=norms[None, :, :] > 1e-14,
-            )
-            for branch, component in enumerate(component_labels):
-                if component >= 0:
-                    complex_values.extend(normalized[:, component, branch].tolist())
+            dense = model.evaluate_coupled_mode_shapes(check_grid, modes)
+            active = sorted(set(int(x) for x in component_labels if x >= 0))
         else:
-            dense = model.evaluate_out_of_plane_mode_shapes(dense_grid, modes)
-            point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)
-            norms = np.sqrt(trapezoid(np.abs(dense) ** 2, dense_grid, axis=0))
-            normalized = np.divide(
-                point,
-                norms[None, :],
-                out=np.zeros_like(point),
-                where=norms[None, :] > 1e-14,
-            )
-            for branch in range(normalized.shape[1]):
-                complex_values.extend(normalized[:, branch].tolist())
-
+            point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)[:, None, :]
+            dense = model.evaluate_out_of_plane_mode_shapes(check_grid, modes)[:, None, :]
+            active = [0]
+        nc, nm = point.shape[1], point.shape[2]
+        if reference_sensor_indices is None:
+            refs = np.full((nc, nm), -1, dtype=int)
+            if subsystem == 'coupled':
+                for branch, component in enumerate(component_labels):
+                    if component >= 0:
+                        refs[int(component), branch] = int(np.argmax(np.abs(point[:, int(component), branch])))
+            else:
+                refs[0, :] = np.argmax(np.abs(point[:, 0, :]), axis=0)
+        else:
+            refs = np.asarray(reference_sensor_indices[len(refs_out)], dtype=int)
+            if refs.shape != (nc, nm):
+                raise ValueError('baseline reference sensor map has an inconsistent shape')
+        normalized = _reference_normalize_sensor_values(point, refs)
+        for channel in active:
+            branches = range(nm) if subsystem == 'out_of_plane' else [
+                j for j, component in enumerate(component_labels) if component == channel
+            ]
+            for branch in branches:
+                ri = int(refs[channel, branch])
+                raw = point[:, channel, branch]
+                peak = float(np.max(np.abs(dense[:, channel, branch])))
+                fraction = float(abs(raw[ri]) / peak) if peak > 0 else 0.0
+                node_fractions.append(fraction)
+                if not np.isfinite(fraction) or fraction < reference_node_tolerance:
+                    raise ValueError(f'fixed reference sensor {ri} is near a node; ratio={fraction:.3e}')
+                complex_values.extend(normalized[:, channel, branch].tolist())
+                covariance_blocks.append(_propagated_shape_covariance(raw, ri, relative_raw_sensor_noise))
+                offsets.append((offset, raw.size))
+                offset += raw.size
+        refs_out.append(refs.copy())
     values = np.asarray(complex_values, dtype=complex)
-    return np.concatenate((values.real, values.imag))
+    features = np.concatenate((values.real, values.imag))
+    covariance = np.zeros((2*values.size, 2*values.size), dtype=float)
+    for block, (start, count) in zip(covariance_blocks, offsets):
+        idx = np.concatenate((np.arange(start, start+count), values.size + np.arange(start, start+count)))
+        covariance[np.ix_(idx, idx)] = block
+    return features, np.asarray(refs_out, dtype=int), np.asarray(node_fractions), covariance
 
 
 def _evaluate_parameter_set(
@@ -252,6 +353,7 @@ def _evaluate_parameter_set(
     baseline_tracks=None,
     minimum_mac=0.5,
     sensor_positions=(0.25, 0.5, 0.75, 0.9),
+    relative_raw_sensor_noise=1e-3,
 ):
     theta, _, _ = unpack_parameters(psi)
     omega_b = float(np.exp(theta[0]))
@@ -266,6 +368,9 @@ def _evaluate_parameter_set(
     order_maps_by_subsystem = {}
     shape_components_by_subsystem = {}
     shape_component_fractions_by_subsystem = {}
+    shape_reference_sensor_indices_by_subsystem = {}
+    shape_reference_node_fractions_by_subsystem = {}
+    shape_covariances_by_subsystem = {}
 
     for subsystem in ("out_of_plane", "coupled"):
         tracks, grid, targets, indices, current_omega_b = _track_one(
@@ -311,17 +416,32 @@ def _evaluate_parameter_set(
                 component_fractions = baseline_tracks["shape_component_fractions"][subsystem]
             shape_components_by_subsystem[subsystem] = component_labels
             shape_component_fractions_by_subsystem[subsystem] = component_fractions
-            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions, shape_covariance = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, component_labels,
+                reference_sensor_indices=(
+                    baseline_tracks["shape_reference_sensors"][subsystem]
+                    if baseline_tracks is not None else None
+                ),
+                relative_raw_sensor_noise=relative_raw_sensor_noise,
             )
+            observations[f"{subsystem}_shape"] = shape_features
         else:
             shape_components_by_subsystem[subsystem] = None
             shape_component_fractions_by_subsystem[subsystem] = None
-            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions, shape_covariance = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, None,
+                reference_sensor_indices=(
+                    baseline_tracks["shape_reference_sensors"][subsystem]
+                    if baseline_tracks is not None else None
+                ),
+                relative_raw_sensor_noise=relative_raw_sensor_noise,
             )
+            observations[f"{subsystem}_shape"] = shape_features
+        shape_reference_sensor_indices_by_subsystem[subsystem] = reference_indices
+        shape_reference_node_fractions_by_subsystem[subsystem] = node_fractions.tolist()
+        shape_covariances_by_subsystem[subsystem] = shape_covariance
         aligned_tracks_by_subsystem[subsystem] = {
             "tracks": tracks,
             "grid": grid,
@@ -378,6 +498,9 @@ def _evaluate_parameter_set(
         "order_maps": order_maps_by_subsystem,
         "shape_components": shape_components_by_subsystem,
         "shape_component_fractions": shape_component_fractions_by_subsystem,
+        "shape_reference_sensors": shape_reference_sensor_indices_by_subsystem,
+        "shape_reference_node_fractions": shape_reference_node_fractions_by_subsystem,
+        "shape_covariances": shape_covariances_by_subsystem,
         "diagnostics": diagnostics,
     }
 
@@ -430,14 +553,14 @@ def compliant_root_fixed_physical_jacobians(
     finite_difference_steps=None,
     relative_frequency_noise=1e-3,
     absolute_damping_ratio_noise=1e-3,
-    absolute_shape_noise=1e-3,
+    relative_raw_sensor_noise=1e-3,
     sensor_positions=(0.25, 0.5, 0.75, 0.9),
 ):
     """Compute fixed-physical-speed frequency, damping and shape Jacobians/FIM scenarios.
 
     Frequency and damping features are reported in both branch-tracked and
-    frequency-sorted order. Complex mode-shape features are branch-tracked,
-    spatially L2-normalized point displacements with phase aligned at zero speed.
+    frequency-sorted order. Complex shape features are sensor-only ratios to a
+    baseline-selected, fixed reference sensor for each tracked mode/channel.
     All noise levels are assumed scenarios, not calibrated measurement errors.
     """
     base = np.asarray(psi, dtype=float)
@@ -445,7 +568,7 @@ def compliant_root_fixed_physical_jacobians(
     for noise_name, noise_value in (
         ("relative_frequency_noise", relative_frequency_noise),
         ("absolute_damping_ratio_noise", absolute_damping_ratio_noise),
-        ("absolute_shape_noise", absolute_shape_noise),
+        ("relative_raw_sensor_noise", relative_raw_sensor_noise),
     ):
         if not np.isfinite(noise_value) or noise_value <= 0:
             raise ValueError(f"{noise_name} must be positive and finite")
@@ -460,8 +583,17 @@ def compliant_root_fixed_physical_jacobians(
         base, physical_speeds, order, n_modes, tracking_step,
         baseline_tracks=None, minimum_mac=minimum_mac,
         sensor_positions=sensor_positions,
+        relative_raw_sensor_noise=relative_raw_sensor_noise,
     )
     baseline_observations["physical_speeds"] = physical_speeds
+    diagnostics_reference = {
+        "shape_reference_sensor_indices": {
+            name: values.tolist()
+            for name, values in baseline_details["shape_reference_sensors"].items()
+        },
+        "shape_reference_node_fractions": baseline_details["shape_reference_node_fractions"],
+        "shape_reference_node_tolerance": 1e-3,
+    }
 
     if finite_difference_steps is None:
         steps = np.array([
@@ -531,11 +663,13 @@ def compliant_root_fixed_physical_jacobians(
             plus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
             sensor_positions=sensor_positions,
+            relative_raw_sensor_noise=relative_raw_sensor_noise,
         )
         minus_obs, minus_details = _evaluate_parameter_set(
             minus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
             sensor_positions=sensor_positions,
+            relative_raw_sensor_noise=relative_raw_sensor_noise,
         )
         diagnostics["minimum_parameter_match_mac"] = min(
             diagnostics["minimum_parameter_match_mac"],
@@ -599,33 +733,69 @@ def compliant_root_fixed_physical_jacobians(
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
                 np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
-                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+                np.ones(baseline_observations["combined_shape"].size),
             ))
         elif name == "combined_frequency_shape":
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
-                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+                np.full(baseline_observations["combined_shape"].size, relative_raw_sensor_noise),
             ))
         elif name == "combined_damping_shape":
             sigma = np.concatenate((
                 np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
-                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+                np.full(baseline_observations["combined_shape"].size, relative_raw_sensor_noise),
             ))
         elif name == "combined_frequency_damping_shape":
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
                 np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
-                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+                np.full(baseline_observations["combined_shape"].size, relative_raw_sensor_noise),
             ))
         elif name.endswith("_frequency") or name.endswith("_frequency_sorted"):
             sigma = relative_frequency_noise * observation
         elif name.endswith("_damping") or name.endswith("_damping_sorted"):
             sigma = np.full(observation.size, absolute_damping_ratio_noise)
         elif name.endswith("_shape"):
-            sigma = np.full(observation.size, absolute_shape_noise)
+            sigma = np.ones(observation.size)
         else:
             raise ValueError(f"unhandled observation set: {name}")
-        metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+        if "shape" not in name:
+            metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+        else:
+            out_cov = baseline_details["shape_covariances"]["out_of_plane"]
+            coupled_cov = baseline_details["shape_covariances"]["coupled"]
+            shape_cov = np.zeros((out_cov.shape[0] + coupled_cov.shape[0],
+                                  out_cov.shape[0] + coupled_cov.shape[0]))
+            shape_cov[:out_cov.shape[0], :out_cov.shape[0]] = out_cov
+            shape_cov[out_cov.shape[0]:, out_cov.shape[0]:] = coupled_cov
+            if name == "out_of_plane_shape":
+                covariance = out_cov
+            elif name == "coupled_shape":
+                covariance = coupled_cov
+            elif name == "combined_shape":
+                covariance = shape_cov
+            elif name == "combined_frequency_shape":
+                fs = relative_frequency_noise * baseline_observations["combined_frequency"]
+                covariance = np.zeros((fs.size + shape_cov.shape[0],) * 2)
+                covariance[:fs.size, :fs.size] = np.diag(fs ** 2)
+                covariance[fs.size:, fs.size:] = shape_cov
+            elif name == "combined_damping_shape":
+                ds = np.full(baseline_observations["combined_damping"].size,
+                             absolute_damping_ratio_noise)
+                covariance = np.zeros((ds.size + shape_cov.shape[0],) * 2)
+                covariance[:ds.size, :ds.size] = np.diag(ds ** 2)
+                covariance[ds.size:, ds.size:] = shape_cov
+            else:
+                fs = relative_frequency_noise * baseline_observations["combined_frequency"]
+                ds = np.full(baseline_observations["combined_damping"].size,
+                             absolute_damping_ratio_noise)
+                diag = np.concatenate((fs ** 2, ds ** 2))
+                covariance = np.zeros((diag.size + shape_cov.shape[0],) * 2)
+                covariance[:diag.size, :diag.size] = np.diag(diag)
+                covariance[diag.size:, diag.size:] = shape_cov
+            metrics[name] = _fim_metrics_covariance(
+                observation, jacobians[name], covariance, scales
+            )
 
     separate_fim_sum = (
         np.asarray(metrics["combined_frequency"]["standardized_fim"])
@@ -690,12 +860,13 @@ def compliant_root_fixed_physical_jacobians(
             jacobians["combined_damping"] - jacobians["combined_damping_sorted"]
         ) / max(np.linalg.norm(jacobians["combined_damping"]), 1e-30)
     )
-    diagnostics["absolute_shape_noise_scenario"] = float(absolute_shape_noise)
+    diagnostics["relative_raw_sensor_noise_per_quadrature"] = float(relative_raw_sensor_noise)
+    diagnostics["raw_sensor_noise_scaling"] = "independent Gaussian Re/Im noise; sigma_raw = relative_raw_sensor_noise times the maximum raw sensor amplitude per mode/channel/speed"
 
     return {
         "baseline_observations": baseline_observations,
         "jacobians": jacobians,
         "parameter_scales": scales,
         "fim_metrics": metrics,
-        "diagnostics": diagnostics,
+        "diagnostics": {**diagnostics, **diagnostics_reference},
     }
