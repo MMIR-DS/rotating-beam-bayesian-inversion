@@ -353,6 +353,7 @@ def _evaluate_parameter_set(
     baseline_tracks=None,
     minimum_mac=0.5,
     sensor_positions=(0.25, 0.5, 0.75, 0.9),
+    relative_raw_sensor_noise=1e-3,
 ):
     theta, _, _ = unpack_parameters(psi)
     omega_b = float(np.exp(theta[0]))
@@ -369,6 +370,7 @@ def _evaluate_parameter_set(
     shape_component_fractions_by_subsystem = {}
     shape_reference_sensor_indices_by_subsystem = {}
     shape_reference_node_fractions_by_subsystem = {}
+    shape_covariances_by_subsystem = {}
 
     for subsystem in ("out_of_plane", "coupled"):
         tracks, grid, targets, indices, current_omega_b = _track_one(
@@ -414,13 +416,14 @@ def _evaluate_parameter_set(
                 component_fractions = baseline_tracks["shape_component_fractions"][subsystem]
             shape_components_by_subsystem[subsystem] = component_labels
             shape_component_fractions_by_subsystem[subsystem] = component_fractions
-            shape_features, reference_indices, node_fractions = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions, shape_covariance = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, component_labels,
                 reference_sensor_indices=(
                     baseline_tracks["shape_reference_sensors"][subsystem]
                     if baseline_tracks is not None else None
                 ),
+                relative_raw_sensor_noise=relative_raw_sensor_noise,
             )
             observations[f"{subsystem}_shape"] = shape_features
         else:
@@ -437,6 +440,7 @@ def _evaluate_parameter_set(
             observations[f"{subsystem}_shape"] = shape_features
         shape_reference_sensor_indices_by_subsystem[subsystem] = reference_indices
         shape_reference_node_fractions_by_subsystem[subsystem] = node_fractions.tolist()
+        shape_covariances_by_subsystem[subsystem] = shape_covariance
         aligned_tracks_by_subsystem[subsystem] = {
             "tracks": tracks,
             "grid": grid,
@@ -495,6 +499,7 @@ def _evaluate_parameter_set(
         "shape_component_fractions": shape_component_fractions_by_subsystem,
         "shape_reference_sensors": shape_reference_sensor_indices_by_subsystem,
         "shape_reference_node_fractions": shape_reference_node_fractions_by_subsystem,
+        "shape_covariances": shape_covariances_by_subsystem,
         "diagnostics": diagnostics,
     }
 
