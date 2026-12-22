@@ -732,7 +732,7 @@ def compliant_root_fixed_physical_jacobians(
             sigma = np.concatenate((
                 relative_frequency_noise * baseline_observations["combined_frequency"],
                 np.full(baseline_observations["combined_damping"].size, absolute_damping_ratio_noise),
-                np.full(baseline_observations["combined_shape"].size, absolute_shape_noise),
+                np.ones(baseline_observations["combined_shape"].size),
             ))
         elif name == "combined_frequency_shape":
             sigma = np.concatenate((
@@ -755,7 +755,7 @@ def compliant_root_fixed_physical_jacobians(
         elif name.endswith("_damping") or name.endswith("_damping_sorted"):
             sigma = np.full(observation.size, absolute_damping_ratio_noise)
         elif name.endswith("_shape"):
-            sigma = np.full(observation.size, absolute_shape_noise)
+            sigma = np.ones(observation.size)
         else:
             raise ValueError(f"unhandled observation set: {name}")
         if "shape" not in name:
