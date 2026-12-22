@@ -273,101 +273,75 @@ def _fim_metrics_covariance(observation, jacobian, covariance, parameter_scales)
             'correlation_matrix': None if corr is None else corr.tolist()}
 
 def _normalized_shape_features(
-    psi,
-    tracks,
-    target_indices,
-    order,
-    sensor_positions,
-    subsystem,
-    component_labels=None,
-    reference_sensor_indices=None,
-    reference_node_tolerance=1e-3,
+    psi, tracks, target_indices, order, sensor_positions, subsystem,
+    component_labels=None, reference_sensor_indices=None,
+    reference_node_tolerance=1e-3, relative_raw_sensor_noise=1e-3,
 ):
-    """Return real/imag sensor ratios using baseline-fixed phase references.
-
-    Reference selection and node checks use the baseline mode shape. For
-    perturbed parameter sets, the same sensor index is retained. The feature
-    vector itself uses only sampled sensor values; the dense-grid evaluation
-    is diagnostic only and is never used in normalization.
-    """
+    """Return sensor ratios and covariance propagated from raw complex readings."""
     theta, root, relaxation_time = unpack_parameters(psi)
     sensors = np.asarray(sensor_positions, dtype=float)
     if sensors.ndim != 1 or sensors.size == 0 or np.any(~np.isfinite(sensors)):
-        raise ValueError("sensor_positions must be a nonempty finite vector")
+        raise ValueError('sensor_positions must be a nonempty finite vector')
     if np.any(sensors < 0.0) or np.any(sensors > 1.0):
-        raise ValueError("sensor positions must lie in [0,1]")
-    if not np.isfinite(reference_node_tolerance) or reference_node_tolerance <= 0:
-        raise ValueError("reference_node_tolerance must be positive and finite")
-    complex_values = []
-    selected_references = []
-    reference_node_fractions = []
+        raise ValueError('sensor positions must lie in [0,1]')
+    complex_values, refs_out, node_fractions = [], [], []
+    covariance_blocks, offsets = [], []
+    offset = 0
     check_grid = np.linspace(0.0, 1.0, 401)
-
     for target_index in target_indices:
-        speed = float(tracks["speeds"][target_index])
+        speed = float(tracks['speeds'][target_index])
         model = DimensionlessCompliantRootBeam(
-            theta,
-            omega_bar=speed,
-            order=order,
-            root_axial_ratio=float(root[0]),
-            root_transverse_ratio=float(root[1]),
-            root_rotation_ratio=float(root[2]),
-            root_relaxation_time=relaxation_time,
+            theta, omega_bar=speed, order=order,
+            root_axial_ratio=float(root[0]), root_transverse_ratio=float(root[1]),
+            root_rotation_ratio=float(root[2]), root_relaxation_time=relaxation_time,
         )
-        modes = tracks["modes"][target_index]
-        if subsystem == "coupled":
+        modes = tracks['modes'][target_index]
+        if subsystem == 'coupled':
             point = model.evaluate_coupled_mode_shapes(sensors, modes)
             dense = model.evaluate_coupled_mode_shapes(check_grid, modes)
-            active_channels = sorted(set(int(x) for x in component_labels if x >= 0))
+            active = sorted(set(int(x) for x in component_labels if x >= 0))
         else:
             point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)[:, None, :]
             dense = model.evaluate_out_of_plane_mode_shapes(check_grid, modes)[:, None, :]
-            active_channels = [0]
-
-        n_channels, n_modes = point.shape[1], point.shape[2]
+            active = [0]
+        nc, nm = point.shape[1], point.shape[2]
         if reference_sensor_indices is None:
-            references = np.full((n_channels, n_modes), -1, dtype=int)
-            if subsystem == "coupled":
+            refs = np.full((nc, nm), -1, dtype=int)
+            if subsystem == 'coupled':
                 for branch, component in enumerate(component_labels):
                     if component >= 0:
-                        references[int(component), branch] = int(
-                            np.argmax(np.abs(point[:, int(component), branch]))
-                        )
+                        refs[int(component), branch] = int(np.argmax(np.abs(point[:, int(component), branch])))
             else:
-                references[0, :] = np.argmax(np.abs(point[:, 0, :]), axis=0)
+                refs[0, :] = np.argmax(np.abs(point[:, 0, :]), axis=0)
         else:
-            references = np.asarray(reference_sensor_indices[len(selected_references)], dtype=int)
-            if references.shape != (n_channels, n_modes):
-                raise ValueError("baseline reference sensor map has an inconsistent shape")
-
-        normalized = _reference_normalize_sensor_values(point, references)
-        for channel in active_channels:
-            branches = range(n_modes) if subsystem == "out_of_plane" else [
-                branch for branch, component in enumerate(component_labels)
-                if component == channel
+            refs = np.asarray(reference_sensor_indices[len(refs_out)], dtype=int)
+            if refs.shape != (nc, nm):
+                raise ValueError('baseline reference sensor map has an inconsistent shape')
+        normalized = _reference_normalize_sensor_values(point, refs)
+        for channel in active:
+            branches = range(nm) if subsystem == 'out_of_plane' else [
+                j for j, component in enumerate(component_labels) if component == channel
             ]
             for branch in branches:
-                ref_index = int(references[channel, branch])
-                reference_amplitude = abs(point[ref_index, channel, branch])
-                peak_amplitude = float(np.max(np.abs(dense[:, channel, branch])))
-                fraction = (
-                    float(reference_amplitude / peak_amplitude)
-                    if peak_amplitude > 0 else 0.0
-                )
-                reference_node_fractions.append(fraction)
+                ri = int(refs[channel, branch])
+                raw = point[:, channel, branch]
+                peak = float(np.max(np.abs(dense[:, channel, branch])))
+                fraction = float(abs(raw[ri]) / peak) if peak > 0 else 0.0
+                node_fractions.append(fraction)
                 if not np.isfinite(fraction) or fraction < reference_node_tolerance:
-                    raise ValueError(
-                        f"fixed reference sensor {ref_index} is near a node "
-                        f"for {subsystem} channel {channel}, mode {branch}, "
-                        f"speed index {target_index}: peak ratio={fraction:.3e}"
-                    )
+                    raise ValueError(f'fixed reference sensor {ri} is near a node; ratio={fraction:.3e}')
                 complex_values.extend(normalized[:, channel, branch].tolist())
-        selected_references.append(references.copy())
-
+                covariance_blocks.append(_propagated_shape_covariance(raw, ri, relative_raw_sensor_noise))
+                offsets.append((offset, raw.size))
+                offset += raw.size
+        refs_out.append(refs.copy())
     values = np.asarray(complex_values, dtype=complex)
     features = np.concatenate((values.real, values.imag))
-    return features, np.asarray(selected_references, dtype=int), np.asarray(reference_node_fractions)
-
+    covariance = np.zeros((2*values.size, 2*values.size), dtype=float)
+    for block, (start, count) in zip(covariance_blocks, offsets):
+        idx = np.concatenate((np.arange(start, start+count), values.size + np.arange(start, start+count)))
+        covariance[np.ix_(idx, idx)] = block
+    return features, np.asarray(refs_out, dtype=int), np.asarray(node_fractions), covariance
 
 
 def _evaluate_parameter_set(
