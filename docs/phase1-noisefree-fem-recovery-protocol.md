@@ -58,17 +58,13 @@ A start is successful only if **all** conditions below hold. None uses the gener
 5. **Observation residual — truth-free numerical envelope**
    - Evaluate the residual at the fitted parameter vector using the same observation blocks, mode correspondence, sensor operators, modal scale/phase alignment and block norms as the objective.
    - Do **not** use the generating parameter vector, a truth-centred discrepancy, or a pre-fit discrepancy evaluated at the generating parameters to set this limit.
-   - At the fitted parameter vector, calculate the following independently:
-     1. (d_{FG,b}): the block-normalized FEM-to-Galerkin discrepancy between the 128-element Hermite FEM and order-10 compliant-root Galerkin observations.
-     2. (e_{mesh,b}): the block-normalized 96-to-128-element FEM observation change. The 64-, 96- and 128-element sequence must first pass the mesh-convergence gate; the 64-to-96 and 96-to-128 changes must be reported separately.
-     3. (e_{order,b}): the block-normalized order-10-to-12 Galerkin observation change.
-   - For each observation block (b), use one common denominator (s_b=\max(\|y_{FEM,128,b}\|_2,10^{-14})) and compute all three terms with that denominator. Apply the same complex scale/phase alignment and mode assignment before computing shape-block norms.
-   - The numerical allowance is the additive envelope
-     [
-     \tau_b=\max(d_{FG,b}+e_{mesh,b}+e_{order,b},10^{-8}).
-     ]
-     The additive form is a conservative triangle-inequality allowance; no empirical multiplier is fitted after seeing recovery results.
-   - A start passes this item only if every block residual is finite and (r_b\leq\tau_b). Report each residual and each envelope component separately.
+   - At the fitted parameter vector, calculate independently for each observation block:
+     1. `d_FG,b`: discrepancy between 128-element Hermite FEM and order-10 compliant-root Galerkin observations.
+     2. `e_mesh,b`: FEM observation change from 96 to 128 elements. The 64-, 96- and 128-element sequence must first pass the mesh-convergence gate; report both adjacent changes separately.
+     3. `e_order,b`: Galerkin observation change from order 10 to order 12.
+   - Use the common block scale `s_b = max(norm2(y_FEM,128,b), 1e-14)` for all three quantities in that block. Apply the same complex scale/phase alignment and mode assignment before computing shape-block norms.
+   - Set the truth-free numerical allowance to `tau_b = max(d_FG,b + e_mesh,b + e_order,b, 1e-8)`. The additive form is a conservative triangle-inequality allowance; no empirical multiplier is tuned after observing recovery results.
+   - A start passes this item only if every block residual is finite and `r_b <= tau_b`. Report each residual and each envelope component separately.
    - The pre-fit FEM-to-Galerkin discrepancy at the generating configuration remains a required descriptive result, but is **diagnostic only** and must not enter this acceptance predicate.
    - This criterion uses only forward evaluations at the fitted point and numerical discretization changes. It does not use generating parameter values.
 
