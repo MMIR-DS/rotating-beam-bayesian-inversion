@@ -459,7 +459,7 @@ def _evaluate_parameter_set(
         "shape_component_fractions": shape_component_fractions_by_subsystem,
         "shape_reference_sensors": shape_reference_sensor_indices_by_subsystem,
         "shape_reference_node_fractions": shape_reference_node_fractions_by_subsystem,
-        "diagnostics": {**diagnostics, **diagnostics_reference},
+        "diagnostics": diagnostics,
     }
 
 
@@ -786,5 +786,5 @@ def compliant_root_fixed_physical_jacobians(
         "jacobians": jacobians,
         "parameter_scales": scales,
         "fim_metrics": metrics,
-        "diagnostics": diagnostics,
+        "diagnostics": {**diagnostics, **diagnostics_reference},
     }
