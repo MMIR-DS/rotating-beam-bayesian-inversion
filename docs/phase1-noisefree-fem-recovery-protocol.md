@@ -55,11 +55,22 @@ A start is successful only if **all** conditions below hold. None uses the gener
    - No missing mode, subsystem switch, or unverified branch permutation is allowed.
    - A mode-tracking failure invalidates that trial point. It does not by itself count as a failed fit.
 
-5. **Observation residual**
-   - Before fitting, compute the FEM-to-Galerkin discrepancy on the same noise-free observation vector and with the same mode correspondence.
-   - Define normalized observation residual as norm(y_model - y_FEM) / max(norm(y_FEM), 1e-14).
-   - The final fitted residual must be finite and no greater than max(10 * d_FG, 1e-8), where d_FG is the pre-fit normalized FEM-to-Galerkin discrepancy for that configuration.
-   - This is a numerical consistency criterion, not a test against the true parameters.
+5. **Observation residual — truth-free numerical envelope**
+   - Evaluate the residual at the fitted parameter vector using the same observation blocks, mode correspondence, sensor operators, modal scale/phase alignment and block norms as the objective.
+   - Do **not** use the generating parameter vector, a truth-centred discrepancy, or a pre-fit discrepancy evaluated at the generating parameters to set this limit.
+   - At the fitted parameter vector, calculate the following independently:
+     1. (d_{FG,b}): the block-normalized FEM-to-Galerkin discrepancy between the 128-element Hermite FEM and order-10 compliant-root Galerkin observations.
+     2. (e_{mesh,b}): the block-normalized 96-to-128-element FEM observation change. The 64-, 96- and 128-element sequence must first pass the mesh-convergence gate; the 64-to-96 and 96-to-128 changes must be reported separately.
+     3. (e_{order,b}): the block-normalized order-10-to-12 Galerkin observation change.
+   - For each observation block (b), use one common denominator (s_b=\max(\|y_{FEM,128,b}\|_2,10^{-14})) and compute all three terms with that denominator. Apply the same complex scale/phase alignment and mode assignment before computing shape-block norms.
+   - The numerical allowance is the additive envelope
+     [
+     \tau_b=\max(d_{FG,b}+e_{mesh,b}+e_{order,b},10^{-8}).
+     ]
+     The additive form is a conservative triangle-inequality allowance; no empirical multiplier is fitted after seeing recovery results.
+   - A start passes this item only if every block residual is finite and (r_b\leq\tau_b). Report each residual and each envelope component separately.
+   - The pre-fit FEM-to-Galerkin discrepancy at the generating configuration remains a required descriptive result, but is **diagnostic only** and must not enter this acceptance predicate.
+   - This criterion uses only forward evaluations at the fitted point and numerical discretization changes. It does not use generating parameter values.
 
 6. **Fit-level failure accounting**
    - Invalid trial points are recorded with their reason and do not count as failed fits.
@@ -96,7 +107,7 @@ The descriptive recovery target is **1% relative error for each of the seven par
 
 ## FEM-to-Galerkin discrepancy — required before fitting
 
-For each truth case and observation configuration, compare the FEM and order-10 Galerkin baseline observations before optimization. Repeat the comparison at order 12.
+For each generating case and observation configuration, report the pre-fit FEM-to-Galerkin discrepancy before any recovery. This is a required descriptive comparison, not an acceptance threshold.
 
 Report, by subsystem, speed, and mode:
 - relative frequency discrepancy;
@@ -104,6 +115,8 @@ Report, by subsystem, speed, and mode:
 - mode-shape discrepancy after complex modal scale/phase alignment;
 - mass-weighted MAC;
 - mode-assignment margin.
+
+Also evaluate the truth-free residual-envelope components at any fitted point (only after the user separately authorizes recovery): order-10 versus order-12 Galerkin change, 64-to-96 and 96-to-128 FEM changes, and 128-element FEM versus order-10 Galerkin discrepancy. The latter three fitted-point quantities define the residual allowance in Section 5; the generating-case pre-fit discrepancy does not.
 
 The discrepancy must be saved before any recovery result is computed. If the independent FEM cannot represent the same compliant-root stiffness and Kelvin–Voigt support damping terms as the Galerkin model, the gate fails and recovery must not run.
 
