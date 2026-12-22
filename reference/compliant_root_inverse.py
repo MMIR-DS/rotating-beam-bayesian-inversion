@@ -248,7 +248,7 @@ def _fim_metrics_covariance(observation, jacobian, covariance, parameter_scales)
     if C.shape != (y.size, y.size) or J.shape != (y.size, 7):
         raise ValueError('observation, Jacobian and covariance dimensions are inconsistent')
     values, vectors = np.linalg.eigh(0.5 * (C + C.T))
-    threshold = max(C.shape) * np.finfo(float).eps * max(float(np.max(values)), 1.0)
+    threshold = max(C.shape) * np.finfo(float).eps * max(float(np.max(values)), np.finfo(float).tiny)
     keep = values > threshold
     if not np.any(keep):
         raise ValueError('shape covariance has no positive eigenvalues')
