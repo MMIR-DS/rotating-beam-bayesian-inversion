@@ -58,7 +58,7 @@ def main():
             minimum_mac=0.5,
             relative_frequency_noise=1e-3,
             absolute_damping_ratio_noise=1e-3,
-            absolute_shape_noise=1e-3,
+            relative_raw_sensor_noise=1e-3,
             sensor_positions=positions,
         )
         summaries = {}
@@ -97,13 +97,14 @@ def main():
             "noise_scenarios": {
                 "relative_damped_frequency_noise": 1e-3,
                 "absolute_modal_damping_ratio_noise": 1e-3,
-                "absolute_reference_sensor_shape_feature_noise": 1e-3,
-                "shape_feature_covariance_assumption": "diagonal covariance: independent equal-variance additive noise on each real and imaginary reference-normalized sensor feature; induced correlations from shared noisy reference sensors are ignored",
+                "relative_raw_sensor_noise_per_quadrature": 1e-3,
+            "raw_sensor_noise_scaling": "independent Gaussian noise on Re and Im; sigma_raw = 1e-3 times the maximum raw sensor amplitude per mode/channel/speed",
+                "shape_feature_covariance_assumption": "full delta-method covariance propagated from independent raw complex sensor noise through the reference-sensor ratio; shared-denominator correlations retained",
             },
             "limitations": [
                 "one illustrative alpha/hub configuration only",
                 "idealized point-displacement sensors, no transfer functions or spatial averaging",
-                "diagonal independent equal-variance noise on real/imag reference-normalized features; induced reference-sensor correlations are ignored",
+                "full propagated covariance from independent raw complex sensor noise; shared-reference correlations retained",
                 "no sensor orientation, excitation/observability or calibration",
                 "local FIM only; no posterior or experimental validation",
             ],
