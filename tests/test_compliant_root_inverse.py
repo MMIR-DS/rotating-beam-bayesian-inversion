@@ -117,6 +117,20 @@ def test_reference_sensor_normalization_removes_arbitrary_complex_scale_and_phas
                 normalized[reference, channel, mode], 1.0 + 0.0j,
                 rtol=1e-13, atol=1e-13,
             )
+    # Keep the baseline reference indices even if a perturbation changes
+    # which sensor has the largest amplitude.
+    perturbed = values.copy()
+    perturbed[3] *= 100.0
+    fixed_reference_features = _reference_normalize_sensor_values(
+        perturbed, reference_indices
+    )
+    for channel in range(values.shape[1]):
+        for mode in range(values.shape[2]):
+            reference = reference_indices[channel, mode]
+            np.testing.assert_allclose(
+                fixed_reference_features[reference, channel, mode],
+                1.0 + 0.0j, rtol=1e-13, atol=1e-13,
+            )
 
 
 def test_reference_sensor_normalization_rejects_near_zero_fixed_reference():

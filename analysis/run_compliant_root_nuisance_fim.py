@@ -88,10 +88,10 @@ def run_case(alpha, hub_ratio, order, n_modes, tracking_step, max_speed):
         "noise_scenarios": {
             "relative_damped_frequency_noise": 1e-3,
             "absolute_modal_damping_ratio_noise": 1e-3,
-            "absolute_normalized_shape_noise": 1e-3,
+            "absolute_reference_sensor_shape_feature_noise": 1e-3,\n            "shape_feature_covariance_assumption": "diagonal covariance: independent equal-variance additive noise on each real and imaginary reference-normalized sensor feature; induced correlations from shared noisy reference sensors are ignored",
         },
         "sensor_positions_x_over_L": [0.25, 0.5, 0.75, 0.9],
-        "shape_normalization": "per mode/channel Euclidean L2 norm of complex displacements sampled at the four sensor positions",
+        "shape_normalization": "per mode/channel complex sensor ratios to a baseline-selected reference sensor, fixed under parameter perturbations",
         "fim_summaries": summaries,
         "finite_difference_step_sensitivity_2h_vs_h": step_sensitivity,
         "doubled_step_diagnostics": doubled["diagnostics"],
