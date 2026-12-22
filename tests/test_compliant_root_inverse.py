@@ -1,8 +1,9 @@
 import numpy as np
+import pytest
 
 from reference.compliant_root_inverse import (
     _align_candidate_tracks,
-    _normalize_sampled_sensor_values,
+    _reference_normalize_sensor_values,
     compliant_root_fixed_physical_jacobians,
     unpack_parameters,
     _tracking_grid,
@@ -90,29 +91,39 @@ def test_fixed_physical_tracking_grid_deduplicates_floating_point_targets():
 
 
 
-def test_sampled_sensor_vector_normalization_is_unit_norm_and_scale_invariant():
+def test_reference_sensor_normalization_removes_arbitrary_complex_scale_and_phase():
     values = np.array([
         [[1.0 + 1.0j, 2.0 - 1.0j], [0.5 + 0.2j, 1.0 + 0.5j]],
         [[2.0 - 0.5j, 1.0 + 2.0j], [1.5 - 0.3j, 0.5 + 1.0j]],
         [[-1.0 + 0.2j, 0.5 + 0.1j], [0.2 + 0.8j, -1.0 + 0.4j]],
         [[0.3 - 0.7j, -0.5 + 0.8j], [-0.4 + 0.6j, 0.7 - 0.2j]],
     ])
-    normalized = _normalize_sampled_sensor_values(values, axis=0)
-    np.testing.assert_allclose(
-        np.linalg.norm(normalized, axis=0), np.ones((2, 2)), rtol=1e-13, atol=1e-13
-    )
-    scaled = _normalize_sampled_sensor_values(values * (3.2 * np.exp(0.37j)), axis=0)
-    np.testing.assert_allclose(
-        np.abs(scaled), np.abs(normalized), rtol=1e-13, atol=1e-13
-    )
+    reference_indices = np.array([[1, 0], [2, 3]])
+    normalized = _reference_normalize_sensor_values(values, reference_indices)
+    for multiplier in (3.2 * np.exp(0.37j), -0.4j, -2.7 + 1.3j):
+        scaled = _reference_normalize_sensor_values(
+            multiplier * values, reference_indices
+        )
+        np.testing.assert_allclose(
+            scaled.real, normalized.real, rtol=1e-13, atol=1e-13
+        )
+        np.testing.assert_allclose(
+            scaled.imag, normalized.imag, rtol=1e-13, atol=1e-13
+        )
+    for channel in range(values.shape[1]):
+        for mode in range(values.shape[2]):
+            reference = reference_indices[channel, mode]
+            np.testing.assert_allclose(
+                normalized[reference, channel, mode], 1.0 + 0.0j,
+                rtol=1e-13, atol=1e-13,
+            )
 
 
-def test_sampled_sensor_vector_normalization_handles_zero_and_near_unobservable_columns():
-    values = np.zeros((4, 2, 3), dtype=complex)
-    values[:, 0, 0] = [1.0, 2.0, 3.0, 4.0]
-    values[:, 0, 2] = 1e-16
-    normalized = _normalize_sampled_sensor_values(values, axis=0)
-    np.testing.assert_allclose(np.linalg.norm(normalized[:, 0, 0]), 1.0)
-    np.testing.assert_array_equal(normalized[:, 0, 1:], 0.0)
-    np.testing.assert_array_equal(normalized[:, 1, :], 0.0)
-    assert np.all(np.isfinite(normalized))
+def test_reference_sensor_normalization_rejects_near_zero_fixed_reference():
+    values = np.ones((4, 1, 2), dtype=complex)
+    values[2, 0, 1] = 1e-16
+    references = np.array([[0, 2]])
+    with pytest.raises(ValueError, match="zero or near zero"):
+        _reference_normalize_sensor_values(values, references)
+
+
