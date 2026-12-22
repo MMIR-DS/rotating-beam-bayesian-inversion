@@ -181,26 +181,29 @@ def _classify_coupled_shape_components(tracks, order, axial_threshold=0.8, bendi
     return np.asarray(labels, dtype=int), np.asarray(fractions, dtype=float)
 
 
-def _normalize_sampled_sensor_values(values, axis=0, tolerance=1e-14):
-    """Normalize each complex modal sensor vector by its sampled Euclidean norm.
+def _reference_normalize_sensor_values(values, reference_sensor_indices, tolerance=1e-14):
+    """Remove arbitrary complex modal scale/phase using fixed sensor references.
 
-    The normalization uses only values available at the declared sensor
-    positions. A near-zero sampled vector is returned as zero rather than
-    amplified by division; such a mode carries no usable shape feature for
-    that channel/layout.
+    values has shape (n_sensors, n_channels, n_modes); reference indices have
+    shape (n_channels, n_modes). The reference sensor must be selected from
+    the baseline and reused for all parameter perturbations.
     """
     samples = np.asarray(values, dtype=complex)
-    if samples.ndim < 2:
-        raise ValueError("sensor samples must include a sensor and feature axis")
+    references = np.asarray(reference_sensor_indices, dtype=int)
+    if samples.ndim != 3 or references.shape != samples.shape[1:]:
+        raise ValueError("reference indices must match channel/mode axes")
+    if np.any(references < 0) or np.any(references >= samples.shape[0]):
+        raise ValueError("reference sensor index is outside the sampled sensor array")
     if not np.isfinite(tolerance) or tolerance < 0:
         raise ValueError("tolerance must be finite and nonnegative")
-    norms = np.linalg.norm(samples, axis=axis, keepdims=True)
-    return np.divide(
-        samples,
-        norms,
-        out=np.zeros_like(samples),
-        where=norms > tolerance,
-    )
+    normalized = np.empty_like(samples)
+    for channel in range(samples.shape[1]):
+        for mode in range(samples.shape[2]):
+            reference = samples[references[channel, mode], channel, mode]
+            if not np.isfinite(reference) or abs(reference) <= tolerance:
+                raise ValueError("fixed reference sensor is zero or near zero")
+            normalized[:, channel, mode] = samples[:, channel, mode] / reference
+    return normalized
 
 
 def _normalized_shape_features(
@@ -211,15 +214,28 @@ def _normalized_shape_features(
     sensor_positions,
     subsystem,
     component_labels=None,
+    reference_sensor_indices=None,
+    reference_node_tolerance=1e-3,
 ):
-    """Return real/imag features normalized by each sampled sensor-vector L2 norm."""
+    """Return real/imag sensor ratios using baseline-fixed phase references.
+
+    Reference selection and node checks use the baseline mode shape. For
+    perturbed parameter sets, the same sensor index is retained. The feature
+    vector itself uses only sampled sensor values; the dense-grid evaluation
+    is diagnostic only and is never used in normalization.
+    """
     theta, root, relaxation_time = unpack_parameters(psi)
     sensors = np.asarray(sensor_positions, dtype=float)
     if sensors.ndim != 1 or sensors.size == 0 or np.any(~np.isfinite(sensors)):
         raise ValueError("sensor_positions must be a nonempty finite vector")
     if np.any(sensors < 0.0) or np.any(sensors > 1.0):
         raise ValueError("sensor positions must lie in [0,1]")
+    if not np.isfinite(reference_node_tolerance) or reference_node_tolerance <= 0:
+        raise ValueError("reference_node_tolerance must be positive and finite")
     complex_values = []
+    selected_references = []
+    reference_node_fractions = []
+    check_grid = np.linspace(0.0, 1.0, 401)
 
     for target_index in target_indices:
         speed = float(tracks["speeds"][target_index])
@@ -235,18 +251,51 @@ def _normalized_shape_features(
         modes = tracks["modes"][target_index]
         if subsystem == "coupled":
             point = model.evaluate_coupled_mode_shapes(sensors, modes)
-            normalized = _normalize_sampled_sensor_values(point, axis=0)
-            for branch, component in enumerate(component_labels):
-                if component >= 0:
-                    complex_values.extend(normalized[:, component, branch].tolist())
+            dense = model.evaluate_coupled_mode_shapes(check_grid, modes)
+            active_channels = sorted(set(int(x) for x in component_labels if x >= 0))
         else:
-            point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)
-            normalized = _normalize_sampled_sensor_values(point, axis=0)
-            for branch in range(normalized.shape[1]):
-                complex_values.extend(normalized[:, branch].tolist())
+            point = model.evaluate_out_of_plane_mode_shapes(sensors, modes)[:, None, :]
+            dense = model.evaluate_out_of_plane_mode_shapes(check_grid, modes)[:, None, :]
+            active_channels = [0]
+
+        n_channels, n_modes = point.shape[1], point.shape[2]
+        if reference_sensor_indices is None:
+            references = np.zeros((n_channels, n_modes), dtype=int)
+            for channel in active_channels:
+                references[channel] = np.argmax(np.abs(point[:, channel, :]), axis=0)
+        else:
+            references = np.asarray(reference_sensor_indices[len(selected_references)], dtype=int)
+            if references.shape != (n_channels, n_modes):
+                raise ValueError("baseline reference sensor map has an inconsistent shape")
+
+        normalized = _reference_normalize_sensor_values(point, references)
+        for channel in active_channels:
+            branches = range(n_modes) if subsystem == "out_of_plane" else [
+                branch for branch, component in enumerate(component_labels)
+                if component == channel
+            ]
+            for branch in branches:
+                ref_index = int(references[channel, branch])
+                reference_amplitude = abs(point[ref_index, channel, branch])
+                peak_amplitude = float(np.max(np.abs(dense[:, channel, branch])))
+                fraction = (
+                    float(reference_amplitude / peak_amplitude)
+                    if peak_amplitude > 0 else 0.0
+                )
+                reference_node_fractions.append(fraction)
+                if not np.isfinite(fraction) or fraction < reference_node_tolerance:
+                    raise ValueError(
+                        f"fixed reference sensor {ref_index} is near a node "
+                        f"for {subsystem} channel {channel}, mode {branch}, "
+                        f"speed index {target_index}: peak ratio={fraction:.3e}"
+                    )
+                complex_values.extend(normalized[:, channel, branch].tolist())
+        selected_references.append(references.copy())
 
     values = np.asarray(complex_values, dtype=complex)
-    return np.concatenate((values.real, values.imag))
+    features = np.concatenate((values.real, values.imag))
+    return features, np.asarray(selected_references, dtype=int), np.asarray(reference_node_fractions)
+
 
 
 def _evaluate_parameter_set(
@@ -272,6 +321,8 @@ def _evaluate_parameter_set(
     order_maps_by_subsystem = {}
     shape_components_by_subsystem = {}
     shape_component_fractions_by_subsystem = {}
+    shape_reference_sensor_indices_by_subsystem = {}
+    shape_reference_node_fractions_by_subsystem = {}
 
     for subsystem in ("out_of_plane", "coupled"):
         tracks, grid, targets, indices, current_omega_b = _track_one(
@@ -317,17 +368,29 @@ def _evaluate_parameter_set(
                 component_fractions = baseline_tracks["shape_component_fractions"][subsystem]
             shape_components_by_subsystem[subsystem] = component_labels
             shape_component_fractions_by_subsystem[subsystem] = component_fractions
-            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, component_labels,
+                reference_sensor_indices=(
+                    baseline_tracks["shape_reference_sensors"][subsystem]
+                    if baseline_tracks is not None else None
+                ),
             )
+            observations[f"{subsystem}_shape"] = shape_features
         else:
             shape_components_by_subsystem[subsystem] = None
             shape_component_fractions_by_subsystem[subsystem] = None
-            observations[f"{subsystem}_shape"] = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, None,
+                reference_sensor_indices=(
+                    baseline_tracks["shape_reference_sensors"][subsystem]
+                    if baseline_tracks is not None else None
+                ),
             )
+            observations[f"{subsystem}_shape"] = shape_features
+        shape_reference_sensor_indices_by_subsystem[subsystem] = reference_indices
+        shape_reference_node_fractions_by_subsystem[subsystem] = node_fractions.tolist()
         aligned_tracks_by_subsystem[subsystem] = {
             "tracks": tracks,
             "grid": grid,
@@ -384,6 +447,8 @@ def _evaluate_parameter_set(
         "order_maps": order_maps_by_subsystem,
         "shape_components": shape_components_by_subsystem,
         "shape_component_fractions": shape_component_fractions_by_subsystem,
+        "shape_reference_sensors": shape_reference_sensor_indices_by_subsystem,
+        "shape_reference_node_fractions": shape_reference_node_fractions_by_subsystem,
         "diagnostics": diagnostics,
     }
 
