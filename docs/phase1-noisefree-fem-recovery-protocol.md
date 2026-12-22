@@ -80,7 +80,11 @@ A start is successful only if **all** conditions below hold. None uses the gener
 | kappa_theta | 1000 | 1000 |
 | tau_r | 0.001 s | 0.001 s |
 
-These values are used only to generate FEM observations and calculate post-fit errors. They are not used in acceptance tests or optimizer initialization.
+These values are used only to generate FEM observations and calculate post-fit errors. They are not used in optimizer initialization or in the definition of an acceptable final solution.
+
+## Pre-specified parameter-recovery accuracy reporting
+
+The descriptive recovery target is **1% relative error for each of the seven parameters**: omega_b, a/L, alpha, kappa_u, kappa_v, kappa_theta, and tau_r. For each acceptable start, report the signed and absolute relative error for every parameter. Report which starts and parameters meet or miss 1%. These truth-based errors are reported only after the optimizer solution has independently passed the truth-free acceptance checks above; they do not determine whether an optimizer run is accepted. No parameter may be removed from this seven-parameter reporting set after results are seen.
 
 ## Observation design
 
