@@ -210,6 +210,68 @@ def _reference_normalize_sensor_values(values, reference_sensor_indices, toleran
     return normalized
 
 
+def _normalization_jacobian(values, kind, reference_index=None):
+    z = np.asarray(values, dtype=complex).reshape(-1)
+    m = z.size
+    x = np.concatenate((z.real, z.imag))
+    def transform(raw):
+        q = raw[:m] + 1j * raw[m:]
+        if kind == 'reference':
+            q = q / q[reference_index]
+        elif kind == 'l2':
+            q = q / np.linalg.norm(q)
+        else:
+            raise ValueError('unknown normalization')
+        return np.concatenate((q.real, q.imag))
+    H = np.empty((2*m, 2*m))
+    h = 1e-6 * max(float(np.max(np.abs(x))), 1.0)
+    for k in range(2*m):
+        xp, xm = x.copy(), x.copy()
+        xp[k] += h
+        xm[k] -= h
+        H[:, k] = (transform(xp) - transform(xm)) / (2*h)
+    return H
+
+
+def _propagated_shape_covariance(values, reference_index, relative_raw_sensor_noise):
+    z = np.asarray(values, dtype=complex).reshape(-1)
+    sigma = relative_raw_sensor_noise * float(np.max(np.abs(z)))
+    H = _normalization_jacobian(z, 'reference', int(reference_index))
+    return sigma*sigma * (H @ H.T)
+
+
+def _fim_metrics_covariance(observation, jacobian, covariance, parameter_scales):
+    y = np.asarray(observation, dtype=float)
+    J = np.asarray(jacobian, dtype=float)
+    C = np.asarray(covariance, dtype=float)
+    scales = np.asarray(parameter_scales, dtype=float)
+    if C.shape != (y.size, y.size) or J.shape != (y.size, 7):
+        raise ValueError('observation, Jacobian and covariance dimensions are inconsistent')
+    values, vectors = np.linalg.eigh(0.5 * (C + C.T))
+    threshold = max(C.shape) * np.finfo(float).eps * max(float(np.max(values)), 1.0)
+    keep = values > threshold
+    if not np.any(keep):
+        raise ValueError('shape covariance has no positive eigenvalues')
+    WJ = (vectors[:, keep].T @ J) / np.sqrt(values[keep, None])
+    A = WJ * scales[None, :]
+    singular = np.linalg.svd(A, compute_uv=False)
+    tol = max(A.shape) * np.finfo(float).eps * singular[0]
+    rank = int(np.count_nonzero(singular > tol))
+    positive = singular[:rank]
+    fim = A.T @ A
+    condition = float(positive[0] / positive[-1]) if rank else float('inf')
+    logp = float(2*np.sum(np.log(positive))) if rank else float('-inf')
+    corr = None
+    if rank == 7 and condition < 1e10:
+        pcov = np.linalg.pinv(fim, rcond=1e-12)
+        sd = np.sqrt(np.maximum(np.diag(pcov), 0.0))
+        den = np.outer(sd, sd)
+        corr = np.divide(pcov, den, out=np.full_like(pcov, np.nan), where=den > 0)
+    return {'rank': rank, 'singular_values': singular.tolist(),
+            'condition_identifiable_subspace': condition, 'log_pseudodeterminant': logp,
+            'standardized_fim': fim.tolist(),
+            'correlation_matrix': None if corr is None else corr.tolist()}
+
 def _normalized_shape_features(
     psi,
     tracks,
