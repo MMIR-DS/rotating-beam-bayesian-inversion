@@ -100,16 +100,19 @@ def test_reference_sensor_normalization_removes_arbitrary_complex_scale_and_phas
     ])
     reference_indices = np.array([[1, 0], [2, 3]])
     normalized = _reference_normalize_sensor_values(values, reference_indices)
-    for multiplier in (3.2 * np.exp(0.37j), -0.4j, -2.7 + 1.3j):
-        scaled = _reference_normalize_sensor_values(
-            multiplier * values, reference_indices
-        )
-        np.testing.assert_allclose(
-            scaled.real, normalized.real, rtol=1e-13, atol=1e-13
-        )
-        np.testing.assert_allclose(
-            scaled.imag, normalized.imag, rtol=1e-13, atol=1e-13
-        )
+    mode_multipliers = np.array([
+        [3.2 * np.exp(0.37j), -0.4j],
+        [-2.7 + 1.3j, 0.6 * np.exp(-1.1j)],
+    ])
+    scaled = _reference_normalize_sensor_values(
+        values * mode_multipliers[None, :, :], reference_indices
+    )
+    np.testing.assert_allclose(
+        scaled.real, normalized.real, rtol=1e-13, atol=1e-13
+    )
+    np.testing.assert_allclose(
+        scaled.imag, normalized.imag, rtol=1e-13, atol=1e-13
+    )
     for channel in range(values.shape[1]):
         for mode in range(values.shape[2]):
             reference = reference_indices[channel, mode]
