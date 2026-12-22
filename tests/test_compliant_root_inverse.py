@@ -4,6 +4,8 @@ import pytest
 from reference.compliant_root_inverse import (
     _align_candidate_tracks,
     _reference_normalize_sensor_values,
+    _normalization_jacobian,
+    _propagated_shape_covariance,
     compliant_root_fixed_physical_jacobians,
     unpack_parameters,
     _tracking_grid,
@@ -143,4 +145,38 @@ def test_reference_sensor_normalization_rejects_near_zero_fixed_reference():
     with pytest.raises(ValueError, match="zero or near zero"):
         _reference_normalize_sensor_values(values, references)
 
+
+
+def test_shape_fisher_is_invariant_to_l2_and_reference_normalization():
+    rng = np.random.default_rng(20261222)
+    z = np.array([1.2 + 0.3j, -0.4 + 0.8j, 0.7 - 0.5j, 0.2 + 0.9j])
+    raw_jacobian = rng.normal(size=(2 * z.size, 5))
+    sigma = 0.002 * np.max(np.abs(z))
+
+    def profiled_fim(kind, reference_index=None):
+        H = _normalization_jacobian(z, kind, reference_index)
+        covariance = sigma ** 2 * (H @ H.T)
+        normalized_jacobian = H @ raw_jacobian
+        precision = np.linalg.pinv(covariance, rcond=1e-10)
+        if kind == "reference":
+            return normalized_jacobian.T @ precision @ normalized_jacobian
+        phase_tangent_raw = np.concatenate(((1j * z).real, (1j * z).imag))
+        phase_tangent = H @ phase_tangent_raw
+        augmented = np.column_stack((normalized_jacobian, phase_tangent))
+        information = augmented.T @ precision @ augmented
+        return (information[:-1, :-1]
+                - np.outer(information[:-1, -1], information[-1, :-1])
+                / information[-1, -1])
+
+    reference_fim = profiled_fim("reference", reference_index=0)
+    l2_fim = profiled_fim("l2")
+    np.testing.assert_allclose(reference_fim, l2_fim, rtol=2e-6, atol=2e-7)
+
+
+def test_reference_shape_covariance_retains_shared_denominator_correlations():
+    z = np.array([1.0 + 0.2j, 0.5 - 0.4j, -0.2 + 0.7j])
+    covariance = _propagated_shape_covariance(z, 0, 1e-3)
+    assert covariance.shape == (2 * z.size, 2 * z.size)
+    assert np.linalg.matrix_rank(covariance, tol=1e-12) == 2 * z.size - 2
+    assert np.max(np.abs(covariance - np.diag(np.diag(covariance)))) > 0.0
 
