@@ -552,7 +552,7 @@ def compliant_root_fixed_physical_jacobians(
     finite_difference_steps=None,
     relative_frequency_noise=1e-3,
     absolute_damping_ratio_noise=1e-3,
-    absolute_shape_noise=1e-3,
+    relative_raw_sensor_noise=1e-3,
     sensor_positions=(0.25, 0.5, 0.75, 0.9),
 ):
     """Compute fixed-physical-speed frequency, damping and shape Jacobians/FIM scenarios.
@@ -567,7 +567,7 @@ def compliant_root_fixed_physical_jacobians(
     for noise_name, noise_value in (
         ("relative_frequency_noise", relative_frequency_noise),
         ("absolute_damping_ratio_noise", absolute_damping_ratio_noise),
-        ("absolute_shape_noise", absolute_shape_noise),
+        ("relative_raw_sensor_noise", relative_raw_sensor_noise),
     ):
         if not np.isfinite(noise_value) or noise_value <= 0:
             raise ValueError(f"{noise_name} must be positive and finite")
@@ -582,6 +582,7 @@ def compliant_root_fixed_physical_jacobians(
         base, physical_speeds, order, n_modes, tracking_step,
         baseline_tracks=None, minimum_mac=minimum_mac,
         sensor_positions=sensor_positions,
+        relative_raw_sensor_noise=relative_raw_sensor_noise,
     )
     baseline_observations["physical_speeds"] = physical_speeds
     diagnostics_reference = {
@@ -661,11 +662,13 @@ def compliant_root_fixed_physical_jacobians(
             plus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
             sensor_positions=sensor_positions,
+            relative_raw_sensor_noise=relative_raw_sensor_noise,
         )
         minus_obs, minus_details = _evaluate_parameter_set(
             minus, physical_speeds, order, n_modes, tracking_step,
             baseline_tracks=baseline_details, minimum_mac=minimum_mac,
             sensor_positions=sensor_positions,
+            relative_raw_sensor_noise=relative_raw_sensor_noise,
         )
         diagnostics["minimum_parameter_match_mac"] = min(
             diagnostics["minimum_parameter_match_mac"],
@@ -755,7 +758,43 @@ def compliant_root_fixed_physical_jacobians(
             sigma = np.full(observation.size, absolute_shape_noise)
         else:
             raise ValueError(f"unhandled observation set: {name}")
-        metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+        if "shape" not in name:
+            metrics[name] = _fim_metrics(observation, jacobians[name], sigma, scales)
+        else:
+            out_cov = baseline_details["shape_covariances"]["out_of_plane"]
+            coupled_cov = baseline_details["shape_covariances"]["coupled"]
+            shape_cov = np.zeros((out_cov.shape[0] + coupled_cov.shape[0],
+                                  out_cov.shape[0] + coupled_cov.shape[0]))
+            shape_cov[:out_cov.shape[0], :out_cov.shape[0]] = out_cov
+            shape_cov[out_cov.shape[0]:, out_cov.shape[0]:] = coupled_cov
+            if name == "out_of_plane_shape":
+                covariance = out_cov
+            elif name == "coupled_shape":
+                covariance = coupled_cov
+            elif name == "combined_shape":
+                covariance = shape_cov
+            elif name == "combined_frequency_shape":
+                fs = relative_frequency_noise * baseline_observations["combined_frequency"]
+                covariance = np.zeros((fs.size + shape_cov.shape[0],) * 2)
+                covariance[:fs.size, :fs.size] = np.diag(fs ** 2)
+                covariance[fs.size:, fs.size:] = shape_cov
+            elif name == "combined_damping_shape":
+                ds = np.full(baseline_observations["combined_damping"].size,
+                             absolute_damping_ratio_noise)
+                covariance = np.zeros((ds.size + shape_cov.shape[0],) * 2)
+                covariance[:ds.size, :ds.size] = np.diag(ds ** 2)
+                covariance[ds.size:, ds.size:] = shape_cov
+            else:
+                fs = relative_frequency_noise * baseline_observations["combined_frequency"]
+                ds = np.full(baseline_observations["combined_damping"].size,
+                             absolute_damping_ratio_noise)
+                diag = np.concatenate((fs ** 2, ds ** 2))
+                covariance = np.zeros((diag.size + shape_cov.shape[0],) * 2)
+                covariance[:diag.size, :diag.size] = np.diag(diag)
+                covariance[diag.size:, diag.size:] = shape_cov
+            metrics[name] = _fim_metrics_covariance(
+                observation, jacobians[name], covariance, scales
+            )
 
     separate_fim_sum = (
         np.asarray(metrics["combined_frequency"]["standardized_fim"])
@@ -820,7 +859,8 @@ def compliant_root_fixed_physical_jacobians(
             jacobians["combined_damping"] - jacobians["combined_damping_sorted"]
         ) / max(np.linalg.norm(jacobians["combined_damping"]), 1e-30)
     )
-    diagnostics["absolute_shape_noise_scenario"] = float(absolute_shape_noise)
+    diagnostics["relative_raw_sensor_noise_per_quadrature"] = float(relative_raw_sensor_noise)
+    diagnostics["raw_sensor_noise_scaling"] = "independent Gaussian Re/Im noise; sigma_raw = relative_raw_sensor_noise times the maximum raw sensor amplitude per mode/channel/speed"
 
     return {
         "baseline_observations": baseline_observations,
