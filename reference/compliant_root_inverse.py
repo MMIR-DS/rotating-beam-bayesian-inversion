@@ -429,13 +429,14 @@ def _evaluate_parameter_set(
         else:
             shape_components_by_subsystem[subsystem] = None
             shape_component_fractions_by_subsystem[subsystem] = None
-            shape_features, reference_indices, node_fractions = _normalized_shape_features(
+            shape_features, reference_indices, node_fractions, shape_covariance = _normalized_shape_features(
                 psi, tracks, indices, order, sensor_positions,
                 subsystem, None,
                 reference_sensor_indices=(
                     baseline_tracks["shape_reference_sensors"][subsystem]
                     if baseline_tracks is not None else None
                 ),
+                relative_raw_sensor_noise=relative_raw_sensor_noise,
             )
             observations[f"{subsystem}_shape"] = shape_features
         shape_reference_sensor_indices_by_subsystem[subsystem] = reference_indices
