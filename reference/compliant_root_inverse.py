@@ -517,8 +517,8 @@ def compliant_root_fixed_physical_jacobians(
     """Compute fixed-physical-speed frequency, damping and shape Jacobians/FIM scenarios.
 
     Frequency and damping features are reported in both branch-tracked and
-    frequency-sorted order. Complex mode-shape features are branch-tracked,
-    spatially L2-normalized point displacements with phase aligned at zero speed.
+    frequency-sorted order. Complex shape features are sensor-only ratios to a
+    baseline-selected, fixed reference sensor for each tracked mode/channel.
     All noise levels are assumed scenarios, not calibrated measurement errors.
     """
     base = np.asarray(psi, dtype=float)

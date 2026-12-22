@@ -97,7 +97,8 @@ def main():
             "noise_scenarios": {
                 "relative_damped_frequency_noise": 1e-3,
                 "absolute_modal_damping_ratio_noise": 1e-3,
-                "absolute_reference_sensor_shape_feature_noise": 1e-3,\n                "shape_feature_covariance_assumption": "diagonal covariance: independent equal-variance additive noise on each real and imaginary reference-normalized sensor feature; induced correlations from shared noisy reference sensors are ignored",
+                "absolute_reference_sensor_shape_feature_noise": 1e-3,
+                "shape_feature_covariance_assumption": "diagonal covariance: independent equal-variance additive noise on each real and imaginary reference-normalized sensor feature; induced correlations from shared noisy reference sensors are ignored",
             },
             "limitations": [
                 "one illustrative alpha/hub configuration only",
