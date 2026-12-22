@@ -192,14 +192,18 @@ def _reference_normalize_sensor_values(values, reference_sensor_indices, toleran
     references = np.asarray(reference_sensor_indices, dtype=int)
     if samples.ndim != 3 or references.shape != samples.shape[1:]:
         raise ValueError("reference indices must match channel/mode axes")
-    if np.any(references < 0) or np.any(references >= samples.shape[0]):
+    if np.any(references < -1) or np.any(references >= samples.shape[0]):
         raise ValueError("reference sensor index is outside the sampled sensor array")
     if not np.isfinite(tolerance) or tolerance < 0:
         raise ValueError("tolerance must be finite and nonnegative")
     normalized = np.empty_like(samples)
     for channel in range(samples.shape[1]):
         for mode in range(samples.shape[2]):
-            reference = samples[references[channel, mode], channel, mode]
+            reference_index = references[channel, mode]
+            if reference_index < 0:
+                normalized[:, channel, mode] = 0.0
+                continue
+            reference = samples[reference_index, channel, mode]
             if not np.isfinite(reference) or abs(reference) <= tolerance:
                 raise ValueError("fixed reference sensor is zero or near zero")
             normalized[:, channel, mode] = samples[:, channel, mode] / reference
@@ -260,9 +264,15 @@ def _normalized_shape_features(
 
         n_channels, n_modes = point.shape[1], point.shape[2]
         if reference_sensor_indices is None:
-            references = np.zeros((n_channels, n_modes), dtype=int)
-            for channel in active_channels:
-                references[channel] = np.argmax(np.abs(point[:, channel, :]), axis=0)
+            references = np.full((n_channels, n_modes), -1, dtype=int)
+            if subsystem == "coupled":
+                for branch, component in enumerate(component_labels):
+                    if component >= 0:
+                        references[int(component), branch] = int(
+                            np.argmax(np.abs(point[:, int(component), branch]))
+                        )
+            else:
+                references[0, :] = np.argmax(np.abs(point[:, 0, :]), axis=0)
         else:
             references = np.asarray(reference_sensor_indices[len(selected_references)], dtype=int)
             if references.shape != (n_channels, n_modes):
@@ -449,7 +459,7 @@ def _evaluate_parameter_set(
         "shape_component_fractions": shape_component_fractions_by_subsystem,
         "shape_reference_sensors": shape_reference_sensor_indices_by_subsystem,
         "shape_reference_node_fractions": shape_reference_node_fractions_by_subsystem,
-        "diagnostics": diagnostics,
+        "diagnostics": {**diagnostics, **diagnostics_reference},
     }
 
 
@@ -533,6 +543,14 @@ def compliant_root_fixed_physical_jacobians(
         sensor_positions=sensor_positions,
     )
     baseline_observations["physical_speeds"] = physical_speeds
+    diagnostics_reference = {
+        "shape_reference_sensor_indices": {
+            name: values.tolist()
+            for name, values in baseline_details["shape_reference_sensors"].items()
+        },
+        "shape_reference_node_fractions": baseline_details["shape_reference_node_fractions"],
+        "shape_reference_node_tolerance": 1e-3,
+    }
 
     if finite_difference_steps is None:
         steps = np.array([
